@@ -3607,31 +3607,46 @@ async function mfExportarFocos(formato) {
 }
 function mfLigarExportacao(raiz) { raiz.addEventListener("click", e => { let pb = e.target.closest("[data-exportar-provas]"); if (pb) return mfExportarProvas(pb.dataset.exportarProvas); if (e.target.closest("[data-exportar-banco]")) return mfExportarBanco(); let b = e.target.closest("[data-exportar]"); b && mfExportarFocos(b.dataset.exportar); }); }
 /** Gera um .zip com um JSON por prova e as imagens em imagens/ (formato do importador). Só usuário 02. */
+/** Carrega a biblioteca de zip: o CDN principal e, se falhar, um segundo endereço. */
+async function mfCarregarJSZip() {
+  if (window.JSZip) return true;
+  for (const url of ["https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js", "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"]) {
+    try {
+      await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = url; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
+      if (window.JSZip) return true;
+    } catch {}
+  }
+  return !!window.JSZip;
+}
 async function mfExportarBanco() {
   if (!mfAdmin()) return be("Somente o usuário 02 pode exportar o banco.", "erro");
-  if (!window.JSZip) return be("A biblioteca de zip não carregou. Verifique a internet.", "erro");
+  if (!window.JSZip && !(await mfCarregarJSZip())) return be("A biblioteca de zip não carregou. Verifique a internet e tente de novo.", "erro");
   be("Exportando o banco… pode levar alguns minutos.", "info", 8000);
   try {
     let { provas } = await ge("exportarBanco"), zip = new JSZip(), feitas = new Map(), total = provas.reduce((n, p) => n + p.questoes.length, 0), nImg = 0, faltam = 0;
-    for (let p of provas) {
-      for (let q of p.questoes) {
-        for (let im of q.imagens) {
-          let fid = im.fileId; delete im.fileId;
-          if (!fid) continue;
-          if (!feitas.has(fid)) {
-            let d = window.__imagem ? await window.__imagem(fid) : null, m = d && /^data:([^;]+);base64,(.*)$/.exec(d);
-            if (!m) { faltam++; feitas.set(fid, null); }
-            else {
-              let ext = (m[1].split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
-              let nome = fid + "." + ext;
-              zip.file("imagens/" + nome, m[2], { base64: !0 });
-              feitas.set(fid, nome); nImg++;
-            }
-          }
-          let nome = feitas.get(fid);
-          if (nome) im.arquivo = nome;
-        }
+    // Baixa cada imagem uma vez, seis de cada vez (antes eram uma por vez, e o backup levava minutos).
+    const ids = [...new Set(provas.flatMap(p => p.questoes.flatMap(q => q.imagens.map(im => im.fileId).filter(Boolean))))];
+    let feitoN = 0, k = 0;
+    const baixar = async fid => {
+      let d = null;
+      try { d = window.__imagem ? await window.__imagem(fid) : null; } catch { d = null; }
+      const m = d && /^data:([^;]+);base64,(.*)$/.exec(d);
+      if (!m) { faltam++; feitas.set(fid, null); }
+      else {
+        let ext = (m[1].split("/")[1] || "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+        let nome = fid + "." + ext;
+        zip.file("imagens/" + nome, m[2], { base64: !0 });
+        feitas.set(fid, nome); nImg++;
       }
+      feitoN++;
+      if (feitoN % 50 === 0 || feitoN === ids.length) be(`Baixando imagens: ${feitoN} de ${ids.length}…`, "info", 3000);
+    };
+    await Promise.all(Array.from({ length: 6 }, async () => { while (k < ids.length) { const fid = ids[k++]; await baixar(fid); } }));
+    for (let p of provas) for (let q of p.questoes) for (let im of q.imagens) {
+      let fid = im.fileId; delete im.fileId;
+      if (!fid) continue;
+      let nome = feitas.get(fid);
+      if (nome) im.arquivo = nome;
     }
     provas.forEach((p, i) => zip.file(`provas/${String(i + 1).padStart(2, "0")}-${slug(p.prova.instituicao + " " + p.prova.ano)}.json`, JSON.stringify({ versao_schema: "1.0", ...p }, null, 2)));
     zip.file("LEIA-ME.txt", `Backup do banco MedFisher · ${new Date().toLocaleString("pt-BR")}\n${provas.length} provas · ${total} questões · ${nImg} imagens${faltam ? " (" + faltam + " não encontradas)" : ""}\n\nprovas/*.json: um arquivo por prova, no formato de importação.\nimagens/: arquivos citados nas questões.\n`);
