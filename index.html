@@ -166,7 +166,7 @@ var ABAS = {
   MR_Pontos: { cols: ['usuario', 'semana', 'pontos', 'motivo', 'ref', 'criado_em', 'grupo'], num: ['pontos'] },
   AulasVistas: { cols: ['usuario', 'aula_id', 'primeira', 'ultima', 'vezes', 'concluida'], num: ['vezes', 'concluida'] },
   Subfocos: { cols: ['id', 'area', 'subarea', 'foco', 'nome', 'ordem', 'criado_em'], num: ['ordem'] },
-  TrilhasFoco: { cols: ['id', 'area', 'subarea', 'foco', 'nome', 'ids_json', 'criador', 'criada_em'], num: [] },
+  TrilhasFoco: { cols: ['id', 'area', 'subarea', 'foco', 'nome', 'ids_json', 'criador', 'criada_em', 'curso_id'], num: [] },
 };
 
 // Posições no índice leve de questões
@@ -2008,6 +2008,7 @@ function excluirCurso_(u, p) {
     lerTudo_('Aulas').forEach(function (r) { if (String(r[1]) === id && String(r[9])) arquivos.push(String(r[9]) + ':' + (Number(r[10]) || 0)); });
     apagarLinhas_('Aulas', function (r) { return String(r[1]) === id; });
     apagarLinhas_('Modulos', function (r) { return String(r[1]) === id; });
+    apagarLinhas_('TrilhasFoco', function (r) { return String(r[8] || '') === id; });
     apagarLinhas_('Cursos', function (r) { return String(r[0]) === id; });
     return { excluido: true, arquivos: arquivos };
   });
@@ -2177,14 +2178,15 @@ function separarAulas_(u, p) {
 function trilhaFocoDeLinha_(r) {
   var ids = [];
   try { ids = JSON.parse(String(r[5] || '[]')); } catch (e) { ids = []; }
-  return { id: String(r[0]), area: String(r[1]), subarea: String(r[2]), foco: String(r[3]), nome: String(r[4]), ids: ids, criador: String(r[6]), criadaEm: String(r[7]) };
+  return { id: String(r[0]), area: String(r[1]), subarea: String(r[2]), foco: String(r[3]), nome: String(r[4]), ids: ids, criador: String(r[6]), criadaEm: String(r[7]), cursoId: String(r[8] || '') };
 }
 
 /** Trilhas de aprendizado de um foco (p.foco = "área|subárea|foco"), com um resumo de cada questão. Todos veem. */
 function listarTrilhasFoco_(u, p) {
-  var partes = str_(p.foco).split('|'), map = idMap_(), idx = indice_();
+  var partes = str_(p.foco).split('|'), map = idMap_(), idx = indice_(), cursoId = str_(p.cursoId);
   var trilhas = lerTudo_('TrilhasFoco').map(trilhaFocoDeLinha_).filter(function (t) {
-    return partes.length === 3 && t.area === partes[0] && t.subarea === partes[1] && t.foco === partes[2];
+    if (cursoId) return t.cursoId === cursoId;
+    return !t.cursoId && partes.length === 3 && t.area === partes[0] && t.subarea === partes[1] && t.foco === partes[2];
   }).map(function (t) {
     t.itens = t.ids.filter(function (id) { return map[id] !== undefined; }).map(function (id) {
       var q = idx[map[id]];
@@ -2198,9 +2200,9 @@ function listarTrilhasFoco_(u, p) {
 
 function salvarTrilhaFoco_(u, p) {
   exigirPoder_(u, 'aulas');
-  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), nome = str_(p.nome).slice(0, 120), id = str_(p.id);
-  var e = erroTaxAula_(area, sub, foco);
-  if (e) throw erro_(e);
+  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), nome = str_(p.nome).slice(0, 120), id = str_(p.id), cursoId = str_(p.cursoId);
+  if (cursoId) { if (!linhaPorId_('Cursos', cursoId)) throw erro_('Curso não encontrado.'); area = sub = foco = ''; }
+  else { var e = erroTaxAula_(area, sub, foco); if (e) throw erro_(e); }
   if (!nome) throw erro_('Dê um nome à trilha.');
   var map = idMap_(), vistos = {}, ids = [];
   lista_(p.ids).forEach(function (q) { q = String(q); if (map[q] !== undefined && !vistos[q]) { vistos[q] = 1; ids.push(q); } });
@@ -2213,13 +2215,13 @@ function salvarTrilhaFoco_(u, p) {
       var d = lerTudo_('TrilhasFoco');
       for (var i = 0; i < d.length; i++) {
         if (String(d[i][0]) !== id) continue;
-        sh_('TrilhasFoco').getRange(i + 2, 1, 1, 8).setValues([[id, area, sub, foco, nome, json, String(d[i][6]), String(d[i][7])]]);
+        sh_('TrilhasFoco').getRange(i + 2, 1, 1, 9).setValues([[id, area, sub, foco, nome, json, String(d[i][6]), String(d[i][7]), cursoId]]);
         return { id: id, qtd: ids.length };
       }
       throw erro_('Trilha não encontrada.');
     }
     var nid = novoId_('F');
-    anexar_(sh_('TrilhasFoco'), [[nid, area, sub, foco, nome, json, u, agora_()]]);
+    anexar_(sh_('TrilhasFoco'), [[nid, area, sub, foco, nome, json, u, agora_(), cursoId]]);
     return { id: nid, qtd: ids.length };
   });
 }
@@ -4427,125 +4429,130 @@ function mfPalavrasFmt(texto) {
     return ws;
   });
 }
+/** Ícone do site (mesmo desenho dos chips) como imagem para o canvas. */
+function mfIconeCanvas(nome, cor) {
+  const corpo = (typeof LC !== "undefined" && LC[nome]) || "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="${cor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:${cor}">${corpo}</svg>`;
+  return new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
+}
 /**
- * Desenha a questão numa imagem (JPEG) no estilo da impressão: Poppins, pills com prova, ano e foco, fundo em degradê
- * na cor da grande área, cantos arredondados, imagens da questão e o logo pequeno no canto inferior direito. Sem gabarito.
+ * Desenha a questão como o cartão da tela do site: mesma fonte, chips com ícone, divisórias, texto justificado,
+ * alternativas com o círculo da letra e o fundo na cor da grande área. Sem gabarito. O tamanho de letra é o do site (15 px);
+ * se a questão for longa, a imagem fica mais larga e mais alta em vez de encolher o texto.
  */
 async function mfImagemQuestao(q) {
-  try { await Promise.all([400, 500, 600, 700].map(p => document.fonts.load(`${p} 30px Poppins`))); } catch {}
-  const F = (peso, t, it) => `${it ? "italic " : ""}${peso} ${t}px Poppins, Montserrat, system-ui, sans-serif`;
-  const cor = (typeof hh !== "undefined" && hh[q.area]) || { bg: "#EEF3FB", fg: "#1E3A6B" }, fundo = MF_FUNDO[q.area] || "#D3E4F7";
-  const W = 1080, M = 36, PAD = 50, LARG = W - 2 * M - 2 * PAD, X0 = M + PAD, MARCA = 120;
-  const c = document.createElement("canvas"); c.width = W; c.height = 1080;
-  let x = c.getContext("2d");
+  const fam = getComputedStyle(document.body).fontFamily || "Montserrat, system-ui, sans-serif";
+  try { await Promise.all([400, 600, 700].map(p => document.fonts.load(`${p} 15px ${fam}`))); } catch {}
+  const F = (peso, t, it) => `${it ? "italic " : ""}${peso} ${t}px ${fam}`;
+  const h = (typeof hh !== "undefined" && hh[q.area]) || { icone: "circle", bg: "#F1F5F9", fg: "#334155" };
+  const fundo = MF_FUNDO[q.area] || "#D3E4F7", BRAND = "#1E3A6B", INK = "#0F172A", LINHA = "#E2E8F0", S = 2, OUT = 16;
   const imgs = q.imagens || [], porArq = a => imgs.find(m => m.arquivo === a);
-  // enunciado: pedaços de texto e imagens (as coladas no meio do texto ficam onde estão)
   const pedacos = [], usadas = new Set();
   String(q.enunciado || "").split(/(\[\[img:[^\]\s]+\]\])/).forEach(p => {
     const m = /^\[\[img:([^\]\s]+)\]\]$/.exec(p);
     if (m) { const im = porArq(m[1]); if (im && im.fileId) { pedacos.push({ img: im }); usadas.add(im.arquivo); } }
-    else if (p.trim()) pedacos.push({ txt: p.trim() });
+    else if (p.trim()) pedacos.push({ paras: mfPalavrasFmt(p.trim()) });
   });
   imgs.filter(m => m.posicao === "enunciado" && m.fileId && !usadas.has(m.arquivo)).forEach(m => pedacos.push({ img: m }));
   for (const p of pedacos) if (p.img) p.el = await mfImgParaCanvas(p.img.fileId);
-  const alts = (q.alternativas || []).map(a => {
-    const t = String(a.texto || "").replace(/\[\[img:[^\]]+\]\]/g, " ").trim();
-    const ims = imgs.filter(m => m.posicao === "alternativa_" + a.letra && m.fileId);
-    return { letra: a.letra, linhasTxt: mfPalavrasFmt(t), ims };
-  });
+  const alts = (q.alternativas || []).map(a => ({ letra: a.letra, paras: mfPalavrasFmt(String(a.texto || "").replace(/\[\[img:[^\]]+\]\]/g, " ").trim()), ims: imgs.filter(m => m.posicao === "alternativa_" + a.letra && m.fileId) }));
   for (const a of alts) a.els = await Promise.all(a.ims.map(m => mfImgParaCanvas(m.fileId)));
   const logo = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = "logo-peixe.png"; });
-  // pills do topo: área (cor da área), prova, ano e foco
-  const pill = [{ t: q.area, area: true }, { t: [q.instituicao, q.provaNome && q.provaNome !== q.instituicao ? q.provaNome : ""].filter(Boolean).join(" · ") }, { t: mfAno(q) ? String(mfAno(q)) : "" }, { t: q.foco || "" }].filter(p => p.t);
-  // quebra de linha com estilos misturados; devolve o y final. Com desenhar=false só mede.
-  const escreve = (linhas, tam, xi, y, maxW, desenhar, peso, corTxt) => {
-    const alt = tam * 1.55;
-    for (const palavras of linhas) {
-      if (!palavras.length) { y += alt * 0.6; continue; }
-      let atual = [], larg = 0;
-      const flush = () => { if (desenhar) { let px = xi; for (const p of atual) { x.font = F(p.b ? 600 : peso, tam, p.i); x.fillStyle = corTxt; x.fillText(p.w, px, y + alt * 0.5 + tam * 0.35); px += p.larg; } } y += alt; atual = []; larg = 0; };
+  const chips = [{ icone: "graduation-cap", txt: mfRotuloOrigem(q, true), bg: "#E8EDF5", fg: BRAND }, { icone: h.icone, txt: `${q.area} > ${q.subarea} > ${q.foco}`, bg: h.bg, fg: h.fg }].filter(c => c.txt && !/undefined/.test(c.txt));
+  for (const c of chips) c.ic = await mfIconeCanvas(c.icone, c.fg);
+  let c = document.createElement("canvas"); c.width = 100; c.height = 100;
+  let x = c.getContext("2d");
+  const quebraTxt = (t, maxW) => { x.font = F(600, 12); const ls = []; let l = ""; for (const w of String(t).split(" ")) { const n = l ? l + " " + w : w; if (x.measureText(n).width <= maxW || !l) l = n; else { ls.push(l); l = w; } } ls.push(l); return ls; };
+  const caixa = (el, maxW, maxH) => { const k = Math.min(maxW / el.width, maxH / el.height, 1); return { w: Math.round(el.width * k), h: Math.round(el.height * k) }; };
+  const escreve = (paras, xi, y, maxW, desenhar) => {
+    const alt = 24;
+    for (const palavras of paras) {
+      if (!palavras.length) { y += alt / 2; continue; }
+      const linhas = []; let cur = [], larg = 0;
       for (const p of palavras) {
-        x.font = F(p.b ? 600 : peso, tam, p.i);
-        const lw = x.measureText(p.w + " ").width, solto = x.measureText(p.w).width;
-        if (larg + solto > maxW && atual.length) flush();
-        atual.push({ ...p, larg: lw }); larg += lw;
+        x.font = F(p.b ? 600 : 400, 15, p.i); p.pw = x.measureText(p.w).width; p.sp = x.measureText(" ").width;
+        const novo = larg + (cur.length ? cur[cur.length - 1].sp : 0) + p.pw;
+        if (cur.length && novo > maxW) { linhas.push(cur); cur = [p]; larg = p.pw; } else { cur.push(p); larg = novo; }
       }
-      if (atual.length) flush();
+      if (cur.length) linhas.push(cur);
+      linhas.forEach((ln, i) => {
+        if (desenhar) {
+          const natural = ln.reduce((n, p, k) => n + p.pw + (k < ln.length - 1 ? p.sp : 0), 0);
+          const extra = i < linhas.length - 1 && ln.length > 1 ? (maxW - natural) / (ln.length - 1) : 0;
+          let px = xi;
+          ln.forEach(p => { x.font = F(p.b ? 600 : 400, 15, p.i); x.fillStyle = INK; x.fillText(p.w, px, y + 17); px += p.pw + p.sp + extra; });
+        }
+        y += alt;
+      });
     }
     return y;
   };
-  const caixaImg = (el, maxW, maxH) => { const k = Math.min(maxW / el.width, maxH / el.height, 1); return { w: Math.round(el.width * k), h: Math.round(el.height * k) }; };
-  // monta (ou só mede) todo o conteúdo para um tamanho de letra
-  const montar = (tam, desenhar) => {
-    let y = M + PAD;
-    // título e pills
-    if (desenhar) { x.fillStyle = cor.fg; x.font = F(700, 46); x.fillText(`Questão ${q.numero}`, X0, y + 44); }
-    y += 74;
-    let px = X0;
-    const ph = 46;
-    for (const p of pill) {
-      x.font = F(500, 24); const w = Math.min(x.measureText(p.t).width, LARG - 48) + 40;
-      if (px + w > X0 + LARG && px > X0) { px = X0; y += ph + 12; }
+  const hr = (y, W, desenhar) => { if (desenhar) { x.fillStyle = LINHA; x.fillRect(OUT, y, W - 2 * OUT, 1); } return y + 1; };
+  // monta (ou só mede) o cartão numa largura W (px do site); devolve a altura usada
+  const montar = (W, H, desenhar) => {
+    const X0 = OUT + 20, cw = W - 2 * OUT - 40;
+    let y = OUT + 20;
+    if (desenhar) { x.fillStyle = BRAND; x.font = F(700, 18); x.fillText(`Questão ${q.numero}`, X0, y + 20); }
+    y += 28 + 8;
+    let px = X0, linhaH = 0;
+    for (const ch of chips) {
+      const maxT = cw - 12 - 15.2 - 6 - 12, ls = quebraTxt(ch.txt, maxT);
+      x.font = F(600, 12); const tw = Math.max(...ls.map(l => x.measureText(l).width)), w = 12 + 15.2 + 6 + tw + 12, hh_ = 8 + 17.6 * ls.length;
+      if (px > X0 && px + w > X0 + cw) { px = X0; y += linhaH + 8; linhaH = 0; }
       if (desenhar) {
-        mfRetRedondo(x, px, y, w, ph, ph / 2); x.fillStyle = p.area ? cor.bg : "#F1F5F9"; x.fill(); x.lineWidth = 2; x.strokeStyle = p.area ? cor.fg : "#CBD5E1"; x.stroke();
-        x.fillStyle = p.area ? cor.fg : "#334155"; x.font = F(500, 24); let t = p.t; while (x.measureText(t).width > w - 40 && t.length > 4) t = t.slice(0, -2); if (t !== p.t) t += "…";
-        x.fillText(t, px + 20, y + 31);
+        mfRetRedondo(x, px, y, w, hh_, Math.min(hh_ / 2, 13)); x.fillStyle = ch.bg; x.fill();
+        if (ch.ic) x.drawImage(ch.ic, px + 12, y + 4 + 1.2, 15.2, 15.2);
+        x.fillStyle = ch.fg; x.font = F(600, 12); ls.forEach((l, k) => x.fillText(l, px + 12 + 15.2 + 6, y + 4 + 13 + 17.6 * k));
       }
-      px += w + 12;
+      px += w + 8; linhaH = Math.max(linhaH, hh_);
     }
-    y += ph + 30;
-    // enunciado
+    y += linhaH + 20;
+    y = hr(y, W, desenhar) + 24;
     for (const p of pedacos) {
-      if (p.txt) y = escreve(mfPalavrasFmt(p.txt), tam, X0, y, LARG, desenhar, 400, "#0F172A");
+      if (p.paras) y = escreve(p.paras, X0, y, cw, desenhar);
       else if (p.el) {
-        const d = caixaImg(p.el, LARG, 380); y += 8;
-        if (desenhar) { x.save(); mfRetRedondo(x, X0 + (LARG - d.w) / 2, y, d.w, d.h, 20); x.clip(); x.drawImage(p.el, X0 + (LARG - d.w) / 2, y, d.w, d.h); x.restore(); mfRetRedondo(x, X0 + (LARG - d.w) / 2, y, d.w, d.h, 20); x.lineWidth = 2; x.strokeStyle = "#E2E8F0"; x.stroke(); }
-        y += d.h + 18;
+        const d = caixa(p.el, cw, 448); y += 12; const ix = X0 + (cw - d.w) / 2;
+        if (desenhar) { x.save(); mfRetRedondo(x, ix, y, d.w, d.h, 12); x.clip(); x.fillStyle = "#fff"; x.fillRect(ix, y, d.w, d.h); x.drawImage(p.el, ix, y, d.w, d.h); x.restore(); mfRetRedondo(x, ix + .5, y + .5, d.w - 1, d.h - 1, 12); x.lineWidth = 1; x.strokeStyle = LINHA; x.stroke(); }
+        y += d.h + 12;
       }
     }
-    y += 16;
-    // alternativas
-    const r = 26, pad = 20;
-    for (const a of alts) {
-      const w = LARG - (2 * r + 3 * pad);
-      const yIni = y;
-      const topo = y + pad + Math.max(0, r - (tam - 2) * 1.55 / 2), yTxt = escreve(a.linhasTxt, tam - 2, X0 + pad * 2 + 2 * r, topo, w, false, 400, "#0F172A");
-      let hImgs = 0; (a.els || []).forEach(el => { if (el) hImgs += caixaImg(el, w, 220).h + 10; });
-      const h = Math.max(2 * r + 2 * pad, yTxt - yIni + pad + hImgs - (topo - y - pad));
+    y += 24; y = hr(y, W, desenhar) + 24;
+    const tx = X0 + 12 + 44 + 16, tw2 = cw - 12 - 44 - 16 - 12;
+    alts.forEach((a, n) => {
+      const hTxt = escreve(a.paras, tx, 0, tw2, false);
+      let hImgs = 0; (a.els || []).forEach(el => { if (el) hImgs += caixa(el, tw2, 224).h + 12; });
+      const conteudo = hTxt + hImgs, rowH = Math.max(44, conteudo) + 24;
       if (desenhar) {
-        mfRetRedondo(x, X0, y, LARG, h, 26); x.fillStyle = "#FFFFFF"; x.fill(); x.lineWidth = 2; x.strokeStyle = "#E2E8F0"; x.stroke();
-        x.beginPath(); x.arc(X0 + pad + r, y + pad + r, r, 0, Math.PI * 2); x.fillStyle = cor.fg; x.fill();
-        x.fillStyle = "#FFFFFF"; x.font = F(600, 28); x.textAlign = "center"; x.fillText(a.letra, X0 + pad + r, y + pad + r + 10); x.textAlign = "left";
-        let yy = escreve(a.linhasTxt, tam - 2, X0 + pad * 2 + 2 * r, topo, w, true, 400, "#0F172A");
-        (a.els || []).forEach(el => { if (!el) return; const d = caixaImg(el, w, 220); x.save(); mfRetRedondo(x, X0 + pad * 2 + 2 * r, yy, d.w, d.h, 14); x.clip(); x.drawImage(el, X0 + pad * 2 + 2 * r, yy, d.w, d.h); x.restore(); yy += d.h + 10; });
+        const cy = y + rowH / 2;
+        x.beginPath(); x.arc(X0 + 12 + 22, cy, 22, 0, Math.PI * 2); x.fillStyle = "#F1F5F9"; x.fill();
+        x.fillStyle = BRAND; x.font = F(700, 14); x.textAlign = "center"; x.fillText(a.letra, X0 + 12 + 22, cy + 5); x.textAlign = "left";
+        let yy = escreve(a.paras, tx, y + (rowH - conteudo) / 2, tw2, true);
+        (a.els || []).forEach(el => { if (!el) return; const d = caixa(el, tw2, 224); x.save(); mfRetRedondo(x, tx, yy + 6, d.w, d.h, 10); x.clip(); x.drawImage(el, tx, yy + 6, d.w, d.h); x.restore(); yy += d.h + 12; });
       }
-      y += h + 14;
-    }
-    return y + MARCA;
+      y += rowH + (n < alts.length - 1 ? 8 : 0);
+    });
+    y += 24 + 40;
+    return y;
   };
-  // maior letra que cabe num quadrado; se não couber, a imagem cresce para baixo
-  let tam = 34, fim = 0;
-  for (; tam >= 22; tam -= 2) { fim = montar(tam, false); if (fim + M <= 1080) break; }
-  if (tam < 22) tam = 22;
-  fim = montar(tam, false);
-  const H = Math.min(3200, Math.max(1080, Math.round(fim + M)));
-  c.height = H; x = c.getContext("2d"); x.textBaseline = "alphabetic";
-  // fundo em degradê na cor da grande área e cartão branco arredondado
-  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, fundo); g.addColorStop(1, cor.bg || "#FFFFFF");
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  x.save(); x.shadowColor = "rgba(15,23,42,.14)"; x.shadowBlur = 30; x.shadowOffsetY = 8; mfRetRedondo(x, M, M, W - 2 * M, H - 2 * M, 44); x.fillStyle = "#FFFFFF"; x.fill(); x.restore();
-  x.save(); mfRetRedondo(x, M, M, W - 2 * M, H - 2 * M, 44); x.clip();
-  // véu da cor da área no alto do cartão, bem suave
-  const topo = x.createLinearGradient(0, M, 0, M + 260); topo.addColorStop(0, cor.bg); topo.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = topo; x.fillRect(M, M, W - 2 * M, 260);
-  montar(tam, true);
-  // degradê branco no canto inferior direito + logo pequeno (só o peixe e "MedFisher")
-  const rx = W - M, ry = H - M, rg = x.createRadialGradient(rx, ry, 0, rx, ry, 360); rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(.6, "rgba(255,255,255,.95)"); rg.addColorStop(1, "rgba(255,255,255,0)");
-  x.fillStyle = rg; x.fillRect(rx - 360, ry - 105, 360, 105);
+  // menor largura em que a imagem não passa de 4:5 (retrato); se nenhuma servir, a maior
+  let W = 540, alt = 0;
+  for (const w of [540, 600, 660, 720, 780]) { W = w; alt = montar(w, 0, false) + OUT; if (alt <= w * 1.25) break; }
+  const H = Math.max(alt, W);
+  c.width = W * S; c.height = H * S; x = c.getContext("2d"); x.scale(S, S); x.textBaseline = "alphabetic";
+  x.fillStyle = "#F8FAFC"; x.fillRect(0, 0, W, H);
+  const g = x.createLinearGradient(0, 0, 0, Math.min(H, 420)); g.addColorStop(0, fundo); g.addColorStop(1, "#F8FAFC"); x.fillStyle = g; x.fillRect(0, 0, W, Math.min(H, 420));
+  mfRetRedondo(x, OUT + .5, OUT + .5, W - 2 * OUT - 1, H - 2 * OUT - 1, 16); x.fillStyle = "#FFFFFF"; x.fill(); x.lineWidth = 1; x.strokeStyle = LINHA; x.stroke();
+  x.save(); mfRetRedondo(x, OUT, OUT, W - 2 * OUT, H - 2 * OUT, 16); x.clip();
+  montar(W, H, true);
+  // degradê branco no canto inferior direito e o logo pequeno (só o peixe e "MedFisher")
+  const rx = W - OUT, ry = H - OUT, rg = x.createRadialGradient(rx, ry, 0, rx, ry, 190); rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(.65, "rgba(255,255,255,.96)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = rg; x.fillRect(rx - 190, ry - 48, 190, 48);
   x.restore();
-  x.font = F(600, 30); x.textAlign = "right"; x.fillStyle = "#1E3A6B"; x.textBaseline = "alphabetic";
-  const tx = W - M - PAD, ty = H - M - 42, tw = x.measureText("MedFisher").width;
+  mfRetRedondo(x, OUT + .5, OUT + .5, W - 2 * OUT - 1, H - 2 * OUT - 1, 16); x.lineWidth = 1; x.strokeStyle = LINHA; x.stroke();
+  x.font = F(700, 14); x.textAlign = "right"; x.fillStyle = BRAND;
+  const tx = W - OUT - 20, ty = H - OUT - 18, tw = x.measureText("MedFisher").width;
   x.fillText("MedFisher", tx, ty); x.textAlign = "left";
-  if (logo) x.drawImage(logo, tx - tw - 12 - 44, ty - 38, 44, 44);
+  if (logo) x.drawImage(logo, tx - tw - 6 - 22, ty - 17, 22, 22);
   return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.92));
 }
 function mfBaixarArquivo(blob, nome) {
@@ -4991,21 +4998,21 @@ async function mfFormAula({ cursoId, moduloId, aula, aoSalvar, subfocos = [], gr
 }
 
 /** Trilha de aprendizado de um foco: o professor escolhe, na ordem, as melhores questões para aprender aquele foco. */
-async function mfTrilhaFocoForm({ area, subarea, foco, trilha, aoSalvar }) {
+async function mfTrilhaFocoForm({ area, subarea, foco, cursoId, focos, trilha, aoSalvar }) {
   let itens = [];
   try {
     let pag = 1;
-    for (;;) { const l = await ge("listarQuestoes", { filtro: { area: [area], subarea: [subarea], foco: [foco] }, pagina: pag, tamanho: 200 }); itens = itens.concat(l.itens || []); if ((l.itens || []).length < 200) break; pag++; }
+    for (;;) { const l = await ge("listarQuestoes", { filtro: cursoId ? { foco: focos } : { area: [area], subarea: [subarea], foco: [foco] }, pagina: pag, tamanho: 200 }); itens = itens.concat(l.itens || []); if ((l.itens || []).length < 200) break; pag++; }
   } catch (x) { return be(x.message, "erro"); }
-  if (!itens.length) return be("Este foco ainda não tem questões no banco.", "info", 3500);
+  if (!itens.length) return be(cursoId ? "As aulas deste curso ainda não têm questões no banco para escolher." : "Este foco ainda não tem questões no banco.", "info", 3500);
   const resumo = {};
   try { for (let i = 0; i < itens.length; i += 40) (await ge("buscarQuestao", { ids: itens.slice(i, i + 40).map(x => x.id), revelar: false })).itens.forEach(q => { resumo[q.id] = String(q.enunciado || "").replace(/\[\[img:[^\]]+\]\]/g, "").replace(/\*+/g, "").replace(/\s+/g, " ").trim().slice(0, 150); }); } catch {}
   let escolhidas = ((trilha && trilha.ids) || []).filter(id => itens.some(x => x.id === id));
   const linha = it => {
     const pos = escolhidas.indexOf(it.id) + 1;
-    return O`<li data-q-linha="${it.id}" data-t="${(it.instituicao + " " + it.ano + " " + (resumo[it.id] || "")).toLowerCase()}"><button type="button" data-q-trilha="${it.id}" class="flex w-full items-start gap-3 rounded-xl border p-3 text-left text-sm ${pos ? "border-brand bg-brand/5 dark:border-sky-400" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60"}" aria-pressed="${pos ? "true" : "false"}">
+    return O`<li data-q-linha="${it.id}" data-t="${(it.instituicao + " " + it.ano + " " + it.foco + " " + (resumo[it.id] || "")).toLowerCase()}"><button type="button" data-q-trilha="${it.id}" class="flex w-full items-start gap-3 rounded-xl border p-3 text-left text-sm ${pos ? "border-brand bg-brand/5 dark:border-sky-400" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60"}" aria-pressed="${pos ? "true" : "false"}">
       <span class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${pos ? "bg-brand text-white" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}">${pos || ""}</span>
-      <span class="min-w-0"><span class="block font-semibold">${it.instituicao} ${it.ano ? "· " + it.ano : ""} · Questão ${it.numero}</span><span class="muted block text-xs">${resumo[it.id] || ""}</span></span></button></li>`;
+      <span class="min-w-0"><span class="block font-semibold">${it.instituicao} ${it.ano ? "· " + it.ano : ""} · Questão ${it.numero}</span><span class="muted block text-xs">${resumo[it.id] || ""}</span>${cursoId ? O`<span class="mt-0.5 block text-[11px] font-semibold text-slate-500">${it.foco}</span>` : ""}</span></button></li>`;
   };
   const corpo = () => O`<div class="space-y-3"><div><label class="label" for="tf-nome">Nome da trilha</label><input id="tf-nome" name="nome" class="input" maxlength="120" required value="${(trilha && trilha.nome) || "Trilha de aprendizado"}"></div>
     <div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm"><b id="tf-qtd">${escolhidas.length}</b> de ${itens.length} questões escolhidas. A ordem é a ordem em que você clica.</p><button type="button" class="btn btn-ghost btn-sm" id="tf-limpar">Limpar escolha</button></div>
@@ -5014,7 +5021,7 @@ async function mfTrilhaFocoForm({ area, subarea, foco, trilha, aoSalvar }) {
   pn({ titulo: trilha ? "Editar trilha de aprendizado" : "Nova trilha de aprendizado", corpo: corpo(), confirmar: "Salvar trilha", largo: !0,
     onSubmit: async v => {
       if (!escolhidas.length) throw new Error("Escolha pelo menos uma questão.");
-      await ge("salvarTrilhaFoco", { id: trilha ? trilha.id : "", area, subarea, foco, nome: (v.nome || "").trim(), ids: escolhidas });
+      await ge("salvarTrilhaFoco", { id: trilha ? trilha.id : "", area, subarea, foco, cursoId: cursoId || "", nome: (v.nome || "").trim(), ids: escolhidas });
       be("Trilha salva.", "ok", 2000); aoSalvar && await aoSalvar();
     } });
   const dlg = mfDialogoTopo(); if (!dlg) return;
@@ -5089,12 +5096,11 @@ var mfVAulas = { render: async function (r, { query: qy }) {
     const c = (top && typeof hh !== "undefined" && hh[top]) || { icone: "graduation-cap", bg: "#F1F5F9", fg: "#334155" };
     return { area: top || "", ...c };
   };
-  const cartaoNav = (href, ident, titulo, linhas) => O`<a href="${href}" class="card group flex flex-col gap-3 border-t-4 p-5 transition hover:-translate-y-0.5 hover:shadow-md" style="border-top-color:${ident.fg}">
-    <span class="flex h-12 w-12 items-center justify-center rounded-2xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-6 w-6" aria-hidden="true"></i></span>
-    <h2 class="text-base font-semibold leading-snug">${titulo}</h2>
-    <p class="muted text-xs">${linhas}</p>${ident.area ? O`<span>${Vt(ident.area)}</span>` : ""}</a>`;
+  const cartaoNav = (href, ident, titulo, linhas) => O`<a href="${href}" class="card group flex items-center gap-3 border-l-4 p-3 transition hover:shadow-md" style="border-left-color:${ident.fg}" title="${ident.area}">
+    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-5 w-5" aria-hidden="true"></i></span>
+    <span class="min-w-0"><span class="line-clamp-2 block text-sm font-semibold leading-snug">${titulo}</span><span class="muted block text-xs">${linhas}</span></span></a>`;
   const cabecaCurso = (voltar, rotuloVoltar, titulo, ident, acoes) => O`<div><a href="${voltar}" class="btn btn-ghost btn-sm -ml-2"><i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i>${rotuloVoltar}</a></div>
-    <div class="flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="flex h-12 w-12 items-center justify-center rounded-2xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-6 w-6" aria-hidden="true"></i></span><h2 class="h1">${titulo}</h2></div><div class="flex flex-wrap items-center gap-2">${acoes}</div></div>`;
+    <div class="flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-5 w-5" aria-hidden="true"></i></span><h2 class="h1">${titulo}</h2></div><div class="flex flex-wrap items-center gap-2">${acoes}</div></div>`;
   function vCurso() {
     if (qy.modulo) {
       const m = moduloPorId(qy.modulo), c = m && cursoPorId(m.cursoId);
@@ -5112,10 +5118,11 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       const mods = modulosDo(c.id), aulasC = d.aulas.filter(a => a.cursoId === c.id);
       return O`${cabecaCurso("#/aulas?visao=curso", "Cursos", c.nome, identidade(aulasC), O`${mfPode("aulas") ? O`<button type="button" class="btn btn-primary btn-sm" data-novo-modulo="${c.id}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Módulo</button>` : ""}${btn(`data-curso-renomear="${c.id}"`, "pencil", "Renomear curso")}${btn(`data-curso-excluir="${c.id}"`, "trash-2", "Excluir curso")}`)}
         <p class="muted mt-1 text-sm">${Gt(mods.length, "módulo", "módulos")} · ${Gt(aulasC.length, "aula", "aulas")}</p>
-        ${mods.length ? O`<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">${mods.map(m => { const am = d.aulas.filter(a => a.moduloId === m.id); return cartaoNav("#/aulas?visao=curso&modulo=" + encodeURIComponent(m.id), identidade(am), m.nome, Gt(am.length, "aula", "aulas")); })}</div>` : O`<div class="mt-4">${$n("graduation-cap", "Nenhum módulo ainda", "")}</div>`}`;
+        ${mods.length ? O`<div class="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">${mods.map(m => { const am = d.aulas.filter(a => a.moduloId === m.id); return cartaoNav("#/aulas?visao=curso&modulo=" + encodeURIComponent(m.id), identidade(am), m.nome, Gt(am.length, "aula", "aulas")); })}</div>` : O`<div class="mt-3">${$n("graduation-cap", "Nenhum módulo ainda", "")}</div>`}
+        <div class="mt-4">${secaoTrilhasFoco()}</div>`;
     }
     const cs = d.cursos.slice().sort(criado);
-    return cs.length ? O`<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">${cs.map(c => { const am = d.aulas.filter(a => a.cursoId === c.id), nm = modulosDo(c.id).length; return cartaoNav("#/aulas?visao=curso&curso=" + encodeURIComponent(c.id), identidade(am), c.nome, `${Gt(nm, "módulo", "módulos")} · ${Gt(am.length, "aula", "aulas")}`); })}</div>` : "";
+    return cs.length ? O`<div class="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">${cs.map(c => { const am = d.aulas.filter(a => a.cursoId === c.id), nm = modulosDo(c.id).length; return cartaoNav("#/aulas?visao=curso&curso=" + encodeURIComponent(c.id), identidade(am), c.nome, `${Gt(nm, "módulo", "módulos")} · ${Gt(am.length, "aula", "aulas")}`); })}</div>` : "";
   }
   function secaoAulas(k, chaveSec, titulo, lista, sid, extra = "") {
     const setas = a => { const g = grupo(k, sid); return { primeiro: g[0] && g[0].id === a.id, ultimo: g[g.length - 1] && g[g.length - 1].id === a.id }; };
@@ -5123,11 +5130,11 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       ${lista.length ? O`<ul class="mt-2 divide-y divide-slate-100 dark:divide-slate-800">${renderLinhas(lista, { setasFn: setas, contexto: !0 })}</ul>` : O`<p class="muted mt-2 text-sm">Nenhuma aula aqui.</p>`}</details>`;
   }
   /** Trilhas de aprendizado do foco (questões escolhidas pelo professor). */
-  function secaoTrilhasFoco(area, sub, foco) {
+  function secaoTrilhasFoco() {
     return O`<section class="card" id="trilhas-foco" aria-labelledby="tf-titulo"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="flex items-center gap-2 text-sm font-semibold" id="tf-titulo"><i data-lucide="route" class="h-4 w-4" aria-hidden="true"></i>Trilha de aprendizado</h2>${mfPode("aulas") ? O`<button type="button" class="btn btn-outline btn-sm" data-trilha-nova><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Nova trilha</button>` : ""}</div>
-      ${trilhasFoco.length ? O`<ul class="mt-3 space-y-2">${trilhasFoco.map(t => O`<li class="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><div class="flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><p class="font-semibold">${t.nome}</p><p class="muted text-xs">${Gt(t.itens.length, "questão", "questões")} escolhidas para aprender este foco</p></div>
+      ${trilhasFoco.length ? O`<ul class="mt-3 space-y-2">${trilhasFoco.map(t => O`<li class="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><div class="flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><p class="font-semibold">${t.nome}</p><p class="muted text-xs">${Gt(t.itens.length, "questão", "questões")} para aprender ${qy.curso ? "este curso" : "este foco"}</p></div>
         <div class="flex items-center gap-1"><button type="button" class="btn btn-primary btn-sm" data-trilha-treinar="${t.id}"><i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i>Começar</button>${btn(`data-trilha-editar="${t.id}"`, "pencil", "Editar trilha")}${btn(`data-trilha-excluir="${t.id}"`, "trash-2", "Excluir trilha")}</div></div>
-        <details class="mt-2" data-k="tf|${t.id}" ${mfAberto("tf|" + t.id, false)}><summary class="muted cursor-pointer text-xs">Ver as questões</summary><ol class="mt-2 space-y-1.5 text-sm">${t.itens.map((it, n) => O`<li class="flex gap-2"><span class="muted w-5 shrink-0 text-right text-xs tabular-nums">${n + 1}.</span><a href="#/q/${encodeURIComponent(it.id)}" class="min-w-0 hover:underline"><b>${it.instituicao}${it.ano ? " " + it.ano : ""} · Q${it.numero}</b> <span class="muted">${it.enunciado.replace(/\[\[img:[^\]]+\]\]/g, "").replace(/\*+/g, "").slice(0, 110)}</span></a></li>`)}</ol></details></li>`)}</ul>` : O`<p class="muted mt-2 text-sm">${mfPode("aulas") ? "Escolha as melhores questões para aprender este foco e anexe aqui." : "Ainda não há uma trilha para este foco."}</p>`}</section>`;
+        <details class="mt-2" data-k="tf|${t.id}" ${mfAberto("tf|" + t.id, false)}><summary class="muted cursor-pointer text-xs">Ver as questões</summary><ol class="mt-2 space-y-1.5 text-sm">${t.itens.map((it, n) => O`<li class="flex gap-2"><span class="muted w-5 shrink-0 text-right text-xs tabular-nums">${n + 1}.</span><a href="#/q/${encodeURIComponent(it.id)}" class="min-w-0 hover:underline"><b>${it.instituicao}${it.ano ? " " + it.ano : ""} · Q${it.numero}</b> <span class="muted">${it.enunciado.replace(/\[\[img:[^\]]+\]\]/g, "").replace(/\*+/g, "").slice(0, 110)}</span></a></li>`)}</ol></details></li>`)}</ul>` : O`<p class="muted mt-2 text-sm">${mfPode("aulas") ? (qy.curso ? "Escolha as melhores questões para aprender este curso e anexe aqui." : "Escolha as melhores questões para aprender este foco e anexe aqui.") : (qy.curso ? "Ainda não há uma trilha neste curso." : "Ainda não há uma trilha para este foco.")}</p>`}</section>`;
   }
   function vFocoAulas() {
     const k = qy.foco, [area, sub, foco] = k.split("|"), seq = sequencia(k);
@@ -5147,7 +5154,7 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       <div class="flex flex-wrap items-center justify-between gap-2"><div>${mfCaminho({ area, subarea: sub, foco })}</div>
         <div class="flex flex-wrap items-center gap-2">${links}${mfBotoesSecoes()}</div></div>
       <div class="space-y-3">${corpo}</div>
-      ${secaoTrilhasFoco(area, sub, foco)}
+      ${secaoTrilhasFoco()}
       <div class="pt-3">${mfBotaoTreinar(area, sub, foco)}</div>`;
   }
   function vFoco() {
@@ -5205,7 +5212,7 @@ var mfVAulas = { render: async function (r, { query: qy }) {
   async function carregar() {
     d = await ge("listarAulas");
     trilhasFoco = [];
-    if (qy.foco) { try { trilhasFoco = (await ge("listarTrilhasFoco", { foco: qy.foco })).trilhas; } catch {} }
+    if (qy.foco || qy.curso) { try { trilhasFoco = (await ge("listarTrilhasFoco", qy.curso ? { cursoId: qy.curso } : { foco: qy.foco })).trilhas; } catch {} }
     desenhar();
   }
   mfLigarSecoes(r);
@@ -5252,8 +5259,9 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       if (!await Ac(`Separar as ${ps.length} partes de “${ps[0].grupo}”? Cada uma volta a aparecer sozinha na lista.`, { confirmar: "Separar", titulo: "Separar aulas" })) return;
       try { await ge("separarAulas", { ids: ps.map(a => a.id) }); be("Aulas separadas.", "ok", 2000); return carregar(); } catch (x) { return be(x.message, "erro"); }
     }
-    if (t.closest("[data-trilha-nova]")) { const [area, subarea, foco] = qy.foco.split("|"); return mfTrilhaFocoForm({ area, subarea, foco, aoSalvar: carregar }); }
-    if ((b = t.closest("[data-trilha-editar]"))) { const [area, subarea, foco] = qy.foco.split("|"), tr = trilhasFoco.find(x => x.id === b.dataset.trilhaEditar); return mfTrilhaFocoForm({ area, subarea, foco, trilha: tr, aoSalvar: carregar }); }
+    const ctxTrilha = () => { if (qy.curso) return { cursoId: qy.curso, focos: [...new Set(d.aulas.filter(a => a.cursoId === qy.curso).map(a => a.foco))] }; const [area, subarea, foco] = qy.foco.split("|"); return { area, subarea, foco }; };
+    if (t.closest("[data-trilha-nova]")) return mfTrilhaFocoForm({ ...ctxTrilha(), aoSalvar: carregar });
+    if ((b = t.closest("[data-trilha-editar]"))) { const tr = trilhasFoco.find(x => x.id === b.dataset.trilhaEditar); return mfTrilhaFocoForm({ ...ctxTrilha(), trilha: tr, aoSalvar: carregar }); }
     if ((b = t.closest("[data-trilha-excluir]"))) {
       const tr = trilhasFoco.find(x => x.id === b.dataset.trilhaExcluir);
       if (!await Ac(`Excluir a trilha “${tr.nome}”? As questões continuam no banco.`, { confirmar: "Excluir", perigo: !0, titulo: "Excluir trilha" })) return;
