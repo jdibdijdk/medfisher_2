@@ -166,6 +166,7 @@ var ABAS = {
   MR_Pontos: { cols: ['usuario', 'semana', 'pontos', 'motivo', 'ref', 'criado_em', 'grupo'], num: ['pontos'] },
   AulasVistas: { cols: ['usuario', 'aula_id', 'primeira', 'ultima', 'vezes', 'concluida'], num: ['vezes', 'concluida'] },
   Subfocos: { cols: ['id', 'area', 'subarea', 'foco', 'nome', 'ordem', 'criado_em'], num: ['ordem'] },
+  TrilhasFoco: { cols: ['id', 'area', 'subarea', 'foco', 'nome', 'ids_json', 'criador', 'criada_em'], num: [] },
 };
 
 // Posições no índice leve de questões
@@ -359,6 +360,11 @@ var ACOES = {
   excluirModulo: excluirModulo_,
   criarAula: criarAula_,
   editarAula: editarAula_,
+  juntarAulas: juntarAulas_,
+  separarAulas: separarAulas_,
+  listarTrilhasFoco: listarTrilhasFoco_,
+  salvarTrilhaFoco: salvarTrilhaFoco_,
+  excluirTrilhaFoco: excluirTrilhaFoco_,
   excluirAula: excluirAula_,
   criarSubfoco: criarSubfoco_,
   renomearSubfoco: renomearSubfoco_,
@@ -707,9 +713,11 @@ function aplicarFiltro_(u, filtro) {
   var anos = lista_(filtro.ano).map(Number), insts = lista_(filtro.instituicao), provas = lista_(filtro.provaId);
   var areas = lista_(filtro.area), subs = lista_(filtro.subarea), focos = lista_(filtro.foco), st = lista_(filtro.status);
   var sels = lista_(filtro.selecao).map(normSelecao_).filter(Boolean), semAutoral = sels.indexOf('Autoral') < 0, mapaSel = sels.length || semAutoral ? selecaoDasProvas_() : null;
-  var out = [];
+  var out = [], idsF = lista_(filtro.ids).map(String), setIds = idsF.length ? {} : null;
+  idsF.forEach(function (x) { setIds[x] = 1; });
   for (var i = 0; i < idx.length; i++) {
     var q = idx[i], id = q[I_ID];
+    if (setIds && !setIds[id]) continue;
     if (q[I_ANUL] && !filtro.incluirAnuladas) continue;
     if (filtro.semBasica && q[I_AREA] === 'Medicina Básica') continue;
     if (provas.length && provas.indexOf(q[I_PROVA]) < 0) continue;
@@ -734,6 +742,13 @@ function aplicarFiltro_(u, filtro) {
     out.push(q);
   }
   return out;
+}
+
+/** Mantém a ordem em que as questões foram escolhidas (filtro.ids). */
+function ordenarPorIds_(lista, filtro) {
+  var pos = {};
+  lista_((filtro || {}).ids).forEach(function (id, i) { pos[String(id)] = i; });
+  return lista.slice().sort(function (a, b) { return (pos[a[I_ID]] || 0) - (pos[b[I_ID]] || 0); });
 }
 
 function ordenar_(lista, ordem) {
@@ -1074,7 +1089,7 @@ function selecionarIds_(u, p) {
       filtro = t.filtro; qtd = t.qtd; ordem = t.ordem; nome = t.nome; config.trilhaId = t.id;
     }
     qtd = Math.min(Math.max(Math.floor(Number(qtd) || 0), 0), 500);
-    var lista = ordenar_(aplicarFiltro_(u, filtro), ordem === 'prova' ? 'prova' : 'aleatoria');
+    var lista = ordem === 'lista' ? ordenarPorIds_(aplicarFiltro_(u, filtro), filtro) : ordenar_(aplicarFiltro_(u, filtro), ordem === 'prova' ? 'prova' : 'aleatoria');
     if (qtd > 0) lista = lista.slice(0, qtd);
     ids = lista.map(function (q) { return q[I_ID]; });
     config.nome = str_(nome) || 'Trilha';
@@ -2116,6 +2131,109 @@ function editarAula_(u, p) {
   });
 }
 
+
+/** Junta aulas do mesmo módulo e foco numa só (partes numeradas). p.ids na ordem desejada; p.partes (opcional) traz o número de cada uma. */
+function juntarAulas_(u, p) {
+  exigirPoder_(u, 'aulas');
+  var ids = lista_(p.ids).map(String), nome = str_(p.nome).slice(0, 160);
+  if (ids.length < 2) throw erro_('Escolha pelo menos duas aulas.');
+  if (!nome) throw erro_('Dê um nome à aula.');
+  return comLock_(function () {
+    var d = lerTudo_('Aulas'), pos = {}, i, ref = null;
+    for (i = 0; i < d.length; i++) pos[String(d[i][0])] = i;
+    ids.forEach(function (id) {
+      var k = pos[id];
+      if (k === undefined) throw erro_('Aula não encontrada.');
+      var r = d[k];
+      if (!ref) ref = r;
+      else if (String(r[2]) !== String(ref[2]) || String(r[3]) !== String(ref[3]) || String(r[4]) !== String(ref[4]) || String(r[5]) !== String(ref[5])) throw erro_('Só dá para juntar aulas do mesmo módulo e do mesmo foco.');
+    });
+    var partes = lista_(p.partes).map(Number);
+    ids.forEach(function (id, n) {
+      var k = pos[id], parte = partes.length === ids.length && partes[n] > 0 ? Math.floor(partes[n]) : n + 1;
+      sh_('Aulas').getRange(k + 2, 18, 1, 4).setValues([[parte, ids.length, d[k][19], nome]]);
+    });
+    return { grupo: nome, total: ids.length };
+  });
+}
+
+/** Desfaz a junção: cada aula volta a aparecer separada. */
+function separarAulas_(u, p) {
+  exigirPoder_(u, 'aulas');
+  var ids = lista_(p.ids).map(String);
+  return comLock_(function () {
+    var d = lerTudo_('Aulas'), n = 0;
+    for (var i = 0; i < d.length; i++) {
+      if (ids.indexOf(String(d[i][0])) < 0) continue;
+      sh_('Aulas').getRange(i + 2, 18, 1, 4).setValues([[0, 0, d[i][19], '']]);
+      n++;
+    }
+    return { separadas: n };
+  });
+}
+
+// ───────────────────────────── Trilhas de aprendizado de um foco (questões escolhidas pelo professor) ─────────────────────────────
+
+function trilhaFocoDeLinha_(r) {
+  var ids = [];
+  try { ids = JSON.parse(String(r[5] || '[]')); } catch (e) { ids = []; }
+  return { id: String(r[0]), area: String(r[1]), subarea: String(r[2]), foco: String(r[3]), nome: String(r[4]), ids: ids, criador: String(r[6]), criadaEm: String(r[7]) };
+}
+
+/** Trilhas de aprendizado de um foco (p.foco = "área|subárea|foco"), com um resumo de cada questão. Todos veem. */
+function listarTrilhasFoco_(u, p) {
+  var partes = str_(p.foco).split('|'), map = idMap_(), idx = indice_();
+  var trilhas = lerTudo_('TrilhasFoco').map(trilhaFocoDeLinha_).filter(function (t) {
+    return partes.length === 3 && t.area === partes[0] && t.subarea === partes[1] && t.foco === partes[2];
+  }).map(function (t) {
+    t.itens = t.ids.filter(function (id) { return map[id] !== undefined; }).map(function (id) {
+      var q = idx[map[id]];
+      return { id: id, instituicao: q[I_INST], ano: q[I_ANO], numero: q[I_NUM], anulada: !!q[I_ANUL], enunciado: String(questao_(id).enunciado || '').slice(0, 220) };
+    });
+    return t;
+  });
+  trilhas.sort(function (a, b) { return a.criadaEm < b.criadaEm ? -1 : 1; });
+  return { trilhas: trilhas };
+}
+
+function salvarTrilhaFoco_(u, p) {
+  exigirPoder_(u, 'aulas');
+  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), nome = str_(p.nome).slice(0, 120), id = str_(p.id);
+  var e = erroTaxAula_(area, sub, foco);
+  if (e) throw erro_(e);
+  if (!nome) throw erro_('Dê um nome à trilha.');
+  var map = idMap_(), vistos = {}, ids = [];
+  lista_(p.ids).forEach(function (q) { q = String(q); if (map[q] !== undefined && !vistos[q]) { vistos[q] = 1; ids.push(q); } });
+  ids = ids.slice(0, 200);
+  if (!ids.length) throw erro_('Escolha pelo menos uma questão para a trilha.');
+  var json = JSON.stringify(ids);
+  if (json.length > MAX_CELULA) throw erro_('Trilha grande demais.');
+  return comLock_(function () {
+    if (id) {
+      var d = lerTudo_('TrilhasFoco');
+      for (var i = 0; i < d.length; i++) {
+        if (String(d[i][0]) !== id) continue;
+        sh_('TrilhasFoco').getRange(i + 2, 1, 1, 8).setValues([[id, area, sub, foco, nome, json, String(d[i][6]), String(d[i][7])]]);
+        return { id: id, qtd: ids.length };
+      }
+      throw erro_('Trilha não encontrada.');
+    }
+    var nid = novoId_('F');
+    anexar_(sh_('TrilhasFoco'), [[nid, area, sub, foco, nome, json, u, agora_()]]);
+    return { id: nid, qtd: ids.length };
+  });
+}
+
+function excluirTrilhaFoco_(u, p) {
+  exigirPoder_(u, 'aulas');
+  var id = str_(p.id);
+  return comLock_(function () {
+    if (!linhaPorId_('TrilhasFoco', id)) throw erro_('Trilha não encontrada.');
+    apagarLinhas_('TrilhasFoco', function (r) { return String(r[0]) === id; });
+    return { excluida: true };
+  });
+}
+
 function criarSubfoco_(u, p) {
   exigirPoder_(u, 'aulas');
   var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), nome = str_(p.nome).slice(0, 120);
@@ -3080,6 +3198,7 @@ function taxRenomearFoco_(u, p) {
     trocarFoco_('Aulas', 3, area, sub, de, para);
     trocarFoco_('Caderno', 3, area, sub, de, para);
     trocarFoco_('Subfocos', 1, area, sub, de, para);
+    trocarFoco_('TrilhasFoco', 1, area, sub, de, para);
     esquecerQuestoes_(q);
     return { taxonomia: tax_(), questoes: q.length, mesclado: existe };
   });
@@ -3106,6 +3225,7 @@ function taxMesclarFoco_(u, p) {
     moverFoco_('Aulas', 3, area, sub, de, nArea, nSub, nFoco);
     moverFoco_('Caderno', 3, area, sub, de, nArea, nSub, nFoco);
     moverFoco_('Subfocos', 1, area, sub, de, nArea, nSub, nFoco);
+    moverFoco_('TrilhasFoco', 1, area, sub, de, nArea, nSub, nFoco);
     esquecerQuestoes_(q);
     return { taxonomia: tax_(), questoes: q.length, subareaRemovida: ultimo };
   });
@@ -4870,9 +4990,47 @@ async function mfFormAula({ cursoId, moduloId, aula, aoSalvar, subfocos = [], gr
   return prom;
 }
 
+/** Trilha de aprendizado de um foco: o professor escolhe, na ordem, as melhores questões para aprender aquele foco. */
+async function mfTrilhaFocoForm({ area, subarea, foco, trilha, aoSalvar }) {
+  let itens = [];
+  try {
+    let pag = 1;
+    for (;;) { const l = await ge("listarQuestoes", { filtro: { area: [area], subarea: [subarea], foco: [foco] }, pagina: pag, tamanho: 200 }); itens = itens.concat(l.itens || []); if ((l.itens || []).length < 200) break; pag++; }
+  } catch (x) { return be(x.message, "erro"); }
+  if (!itens.length) return be("Este foco ainda não tem questões no banco.", "info", 3500);
+  const resumo = {};
+  try { for (let i = 0; i < itens.length; i += 40) (await ge("buscarQuestao", { ids: itens.slice(i, i + 40).map(x => x.id), revelar: false })).itens.forEach(q => { resumo[q.id] = String(q.enunciado || "").replace(/\[\[img:[^\]]+\]\]/g, "").replace(/\*+/g, "").replace(/\s+/g, " ").trim().slice(0, 150); }); } catch {}
+  let escolhidas = ((trilha && trilha.ids) || []).filter(id => itens.some(x => x.id === id));
+  const linha = it => {
+    const pos = escolhidas.indexOf(it.id) + 1;
+    return O`<li data-q-linha="${it.id}" data-t="${(it.instituicao + " " + it.ano + " " + (resumo[it.id] || "")).toLowerCase()}"><button type="button" data-q-trilha="${it.id}" class="flex w-full items-start gap-3 rounded-xl border p-3 text-left text-sm ${pos ? "border-brand bg-brand/5 dark:border-sky-400" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60"}" aria-pressed="${pos ? "true" : "false"}">
+      <span class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${pos ? "bg-brand text-white" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}">${pos || ""}</span>
+      <span class="min-w-0"><span class="block font-semibold">${it.instituicao} ${it.ano ? "· " + it.ano : ""} · Questão ${it.numero}</span><span class="muted block text-xs">${resumo[it.id] || ""}</span></span></button></li>`;
+  };
+  const corpo = () => O`<div class="space-y-3"><div><label class="label" for="tf-nome">Nome da trilha</label><input id="tf-nome" name="nome" class="input" maxlength="120" required value="${(trilha && trilha.nome) || "Trilha de aprendizado"}"></div>
+    <div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm"><b id="tf-qtd">${escolhidas.length}</b> de ${itens.length} questões escolhidas. A ordem é a ordem em que você clica.</p><button type="button" class="btn btn-ghost btn-sm" id="tf-limpar">Limpar escolha</button></div>
+    <input id="tf-busca" type="search" class="input" placeholder="Buscar por prova, ano ou trecho do enunciado" autocomplete="off">
+    <ul id="tf-lista" class="max-h-[50vh] space-y-2 overflow-y-auto pr-1">${itens.map(linha)}</ul></div>`;
+  pn({ titulo: trilha ? "Editar trilha de aprendizado" : "Nova trilha de aprendizado", corpo: corpo(), confirmar: "Salvar trilha", largo: !0,
+    onSubmit: async v => {
+      if (!escolhidas.length) throw new Error("Escolha pelo menos uma questão.");
+      await ge("salvarTrilhaFoco", { id: trilha ? trilha.id : "", area, subarea, foco, nome: (v.nome || "").trim(), ids: escolhidas });
+      be("Trilha salva.", "ok", 2000); aoSalvar && await aoSalvar();
+    } });
+  const dlg = mfDialogoTopo(); if (!dlg) return;
+  const redesenhar = () => { dlg.querySelectorAll("[data-q-linha]").forEach(li => { const it = itens.find(x => x.id === li.dataset.qLinha); li.outerHTML = String(linha(it)); }); dlg.querySelector("#tf-qtd").textContent = escolhidas.length; filtrar(dlg.querySelector("#tf-busca").value); };
+  const filtrar = b => { b = (b || "").trim().toLowerCase(); dlg.querySelectorAll("[data-q-linha]").forEach(li => { li.hidden = !!b && !li.dataset.t.includes(b); }); };
+  dlg.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-q-trilha]");
+    if (b) { const id = b.dataset.qTrilha, i = escolhidas.indexOf(id); if (i < 0) escolhidas.push(id); else escolhidas.splice(i, 1); redesenhar(); return; }
+    if (ev.target.closest("#tf-limpar")) { escolhidas = []; redesenhar(); }
+  });
+  dlg.addEventListener("input", ev => { if (ev.target.id === "tf-busca") filtrar(ev.target.value); });
+}
+
 var mfVAulas = { render: async function (r, { query: qy }) {
   await mfAtualizarTax();
-  let d = { cursos: [], modulos: [], aulas: [], subfocos: [] };
+  let d = { cursos: [], modulos: [], aulas: [], subfocos: [] }, trilhasFoco = [], sel = new Set(), selecionando = false;
   const visao = qy.visao === "curso" ? "curso" : "foco", agrupar = qy.agrupar === "curso" ? "curso" : "lista";
   const pt = (a, b) => String(a).localeCompare(String(b), "pt-BR");
   const criado = (a, b) => (a.criadoEm < b.criadoEm ? -1 : a.criadoEm > b.criadoEm ? 1 : 0);
@@ -4894,6 +5052,7 @@ var mfVAulas = { render: async function (r, { query: qy }) {
   const grupo = k => sequencia(k);
   const btn = (attr, icone, rot, extra = "") => !mfPode("aulas") ? "" : O`<button type="button" class="btn btn-ghost btn-sm px-2" ${ot(attr)} aria-label="${rot}" title="${rot}" ${extra ? ot(extra) : ""}><i data-lucide="${icone}" class="h-4 w-4" aria-hidden="true"></i></button>`;
   const linhaAula = (a, { setas = null, contexto = false } = {}) => O`<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm">
+    ${selecionando && mfPode("aulas") && !a.grupo ? O`<input type="checkbox" class="h-4 w-4 shrink-0 accent-brand" data-sel-aula="${a.id}" ${sel.has(a.id) ? ot("checked") : ""} aria-label="Selecionar ${a.titulo}">` : ""}
     <span class="muted inline-flex w-14 shrink-0 items-center gap-1.5 text-xs max-sm:order-2 max-sm:w-auto"><i data-lucide="${MF_ICONE_TIPO[a.tipo]}" class="h-4 w-4" aria-hidden="true"></i>${MF_ROTULO_TIPO[a.tipo]}</span>
     <button type="button" class="min-w-0 flex-1 truncate text-left font-medium hover:underline max-sm:order-1 max-sm:w-full max-sm:flex-none max-sm:overflow-visible max-sm:whitespace-normal max-sm:break-words" data-abrir-aula="${a.id}">${a.titulo}</button>
     ${mfEtiquetasAula(a)}${contexto ? O`<span class="muted text-xs max-sm:order-6 max-sm:w-full">${(cursoPorId(a.cursoId) || {}).nome} · ${(moduloPorId(a.moduloId) || {}).nome}</span>` : ""}
@@ -4918,31 +5077,57 @@ var mfVAulas = { render: async function (r, { query: qy }) {
     return O`<li class="py-1.5"><details class="mf-ic" data-k="g|${it.chave}" ${mfAberto("g|" + it.chave, false)}>
       <summary class="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-sm"><span class="flex min-w-0 flex-1 basis-48 items-center gap-1.5">${mfChev}<span class="min-w-0 font-medium">${it.nome}</span></span>
         <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">${Gt(it.partes.length, "parte", "partes")}</span>${nFlash ? O`<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">Aula Flash</span>` : ""}
+        ${mfPode("aulas") ? O`<button type="button" class="btn btn-ghost btn-sm px-2" data-separar-grupo="${it.chave}" title="Separar as partes" aria-label="Separar as partes"><i data-lucide="scissors" class="h-4 w-4" aria-hidden="true"></i></button>` : ""}
         <button type="button" class="btn btn-outline btn-sm" data-abrir-grupo="${it.chave}"><i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i>Assistir</button></summary>
       <ul class="ml-5 mt-1 divide-y divide-slate-100 border-l border-slate-200 pl-3 dark:divide-slate-800 dark:border-slate-700">${it.partes.map(p => linhaAula(p, { setas: setasFn ? setasFn(p) : null, contexto }))}</ul></details></li>`;
   });
   const resumo = (k, titulo, extra = "") => O`<summary class="flex cursor-pointer flex-wrap items-center justify-between gap-2 py-1">${titulo}${extra}</summary>`;
+  /** Ícone e cor de um curso ou módulo: a grande área com mais aulas lá dentro. */
+  const identidade = aulas => {
+    const n = {}; aulas.forEach(a => { n[a.area] = (n[a.area] || 0) + 1; });
+    const top = Object.keys(n).sort((x, y) => n[y] - n[x] || cmpFoco({ area: x, subarea: "", foco: "" }, { area: y, subarea: "", foco: "" }))[0];
+    const c = (top && typeof hh !== "undefined" && hh[top]) || { icone: "graduation-cap", bg: "#F1F5F9", fg: "#334155" };
+    return { area: top || "", ...c };
+  };
+  const cartaoNav = (href, ident, titulo, linhas) => O`<a href="${href}" class="card group flex flex-col gap-3 border-t-4 p-5 transition hover:-translate-y-0.5 hover:shadow-md" style="border-top-color:${ident.fg}">
+    <span class="flex h-12 w-12 items-center justify-center rounded-2xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-6 w-6" aria-hidden="true"></i></span>
+    <h2 class="text-base font-semibold leading-snug">${titulo}</h2>
+    <p class="muted text-xs">${linhas}</p>${ident.area ? O`<span>${Vt(ident.area)}</span>` : ""}</a>`;
+  const cabecaCurso = (voltar, rotuloVoltar, titulo, ident, acoes) => O`<div><a href="${voltar}" class="btn btn-ghost btn-sm -ml-2"><i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i>${rotuloVoltar}</a></div>
+    <div class="flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="flex h-12 w-12 items-center justify-center rounded-2xl" style="background:${ident.bg};color:${ident.fg}"><i data-lucide="${ident.icone}" class="h-6 w-6" aria-hidden="true"></i></span><h2 class="h1">${titulo}</h2></div><div class="flex flex-wrap items-center gap-2">${acoes}</div></div>`;
   function vCurso() {
-    return d.cursos.slice().sort(criado).map(c => {
-      const mods = modulosDo(c.id), n = d.aulas.filter(a => a.cursoId === c.id).length;
-      return O`<details class="card" data-k="c|${c.id}" ${mfAberto("c|" + c.id)}>
-        ${resumo("", O`<h2 class="min-w-0 truncate text-base font-semibold">${c.nome} <span class="muted text-xs font-normal">${Gt(n, "aula", "aulas")}</span></h2>`, O`<span class="flex gap-1">${btn(`data-curso-renomear="${c.id}"`, "pencil", "Renomear curso")}${btn(`data-curso-excluir="${c.id}"`, "trash-2", "Excluir curso")}</span>`)}
-        <div class="mt-3 space-y-3">${mods.map(m => {
-          const gs = {}; d.aulas.filter(a => a.moduloId === m.id).sort(porOrdem).forEach(a => (gs[chaveFoco(a)] = gs[chaveFoco(a)] || { foco: a, aulas: [] }).aulas.push(a));
-          const gl = Object.values(gs).sort((x, y) => cmpFoco(x.foco, y.foco));
-          return O`<details class="rounded-xl border border-slate-200 p-3 dark:border-slate-700" data-k="m|${m.id}" ${mfAberto("m|" + m.id)}>
-            ${resumo("", O`<h3 class="text-sm font-semibold">${m.nome} <span class="muted text-xs font-normal">${Gt(gl.reduce((s, g) => s + g.aulas.length, 0), "aula", "aulas")}</span></h3>`, O`<span class="flex gap-1">${mfPode("aulas") ? O`<button type="button" class="btn btn-outline btn-sm" data-nova-aula="${c.id}|${m.id}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Aula</button>` : ""}${btn(`data-modulo-renomear="${m.id}"`, "pencil", "Renomear módulo")}${btn(`data-modulo-excluir="${m.id}"`, "trash-2", "Excluir módulo")}</span>`)}
-            ${gl.map(g => O`<details class="mt-2" data-k="f|${m.id}|${chaveFoco(g.foco)}" ${mfAberto("f|" + m.id + "|" + chaveFoco(g.foco))}><summary class="cursor-pointer py-1">${mfCaminho(g.foco)} <span class="muted text-xs">${g.aulas.length}</span></summary>${listaSub(g.aulas, chaveFoco(g.foco), {})}</details>`)}
-          </details>`;
-        })}
-          ${mfPode("aulas") ? O`<button type="button" class="btn btn-ghost btn-sm" data-novo-modulo="${c.id}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Módulo</button>` : ""}
-        </div></details>`;
-    });
+    if (qy.modulo) {
+      const m = moduloPorId(qy.modulo), c = m && cursoPorId(m.cursoId);
+      if (!m || !c) return $n("graduation-cap", "Módulo não encontrado", "");
+      const aulasM = d.aulas.filter(a => a.moduloId === m.id), gs = {};
+      aulasM.sort(porOrdem).forEach(a => (gs[chaveFoco(a)] = gs[chaveFoco(a)] || { foco: a, aulas: [] }).aulas.push(a));
+      const gl = Object.values(gs).sort((x, y) => cmpFoco(x.foco, y.foco));
+      return O`${cabecaCurso("#/aulas?visao=curso&curso=" + encodeURIComponent(c.id), c.nome, m.nome, identidade(aulasM), O`${mfPode("aulas") ? O`<button type="button" class="btn btn-primary btn-sm" data-nova-aula="${c.id}|${m.id}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Aula</button>` : ""}${btn(`data-modulo-renomear="${m.id}"`, "pencil", "Renomear módulo")}${btn(`data-modulo-excluir="${m.id}"`, "trash-2", "Excluir módulo")}`)}
+        <p class="muted mt-1 text-sm">${Gt(aulasM.length, "aula", "aulas")}</p>
+        <div class="mt-4 space-y-3">${gl.length ? gl.map(g => O`<details class="card" data-k="f|${m.id}|${chaveFoco(g.foco)}" ${mfAberto("f|" + m.id + "|" + chaveFoco(g.foco))}><summary class="cursor-pointer py-1">${mfCaminho(g.foco)} <span class="muted text-xs">${g.aulas.length}</span></summary>${listaSub(g.aulas, chaveFoco(g.foco), {})}</details>`) : $n("graduation-cap", "Nenhuma aula neste módulo ainda", "")}</div>`;
+    }
+    if (qy.curso) {
+      const c = cursoPorId(qy.curso);
+      if (!c) return $n("graduation-cap", "Curso não encontrado", "");
+      const mods = modulosDo(c.id), aulasC = d.aulas.filter(a => a.cursoId === c.id);
+      return O`${cabecaCurso("#/aulas?visao=curso", "Cursos", c.nome, identidade(aulasC), O`${mfPode("aulas") ? O`<button type="button" class="btn btn-primary btn-sm" data-novo-modulo="${c.id}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Módulo</button>` : ""}${btn(`data-curso-renomear="${c.id}"`, "pencil", "Renomear curso")}${btn(`data-curso-excluir="${c.id}"`, "trash-2", "Excluir curso")}`)}
+        <p class="muted mt-1 text-sm">${Gt(mods.length, "módulo", "módulos")} · ${Gt(aulasC.length, "aula", "aulas")}</p>
+        ${mods.length ? O`<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">${mods.map(m => { const am = d.aulas.filter(a => a.moduloId === m.id); return cartaoNav("#/aulas?visao=curso&modulo=" + encodeURIComponent(m.id), identidade(am), m.nome, Gt(am.length, "aula", "aulas")); })}</div>` : O`<div class="mt-4">${$n("graduation-cap", "Nenhum módulo ainda", "")}</div>`}`;
+    }
+    const cs = d.cursos.slice().sort(criado);
+    return cs.length ? O`<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">${cs.map(c => { const am = d.aulas.filter(a => a.cursoId === c.id), nm = modulosDo(c.id).length; return cartaoNav("#/aulas?visao=curso&curso=" + encodeURIComponent(c.id), identidade(am), c.nome, `${Gt(nm, "módulo", "módulos")} · ${Gt(am.length, "aula", "aulas")}`); })}</div>` : "";
   }
   function secaoAulas(k, chaveSec, titulo, lista, sid, extra = "") {
     const setas = a => { const g = grupo(k, sid); return { primeiro: g[0] && g[0].id === a.id, ultimo: g[g.length - 1] && g[g.length - 1].id === a.id }; };
     return O`<details class="card" data-k="${chaveSec}" ${mfAberto(chaveSec)}>${resumo("", O`<h3 class="text-sm font-semibold">${titulo} <span class="muted text-xs font-normal">${Gt(lista.length, "aula", "aulas")}</span></h3>`, extra)}
       ${lista.length ? O`<ul class="mt-2 divide-y divide-slate-100 dark:divide-slate-800">${renderLinhas(lista, { setasFn: setas, contexto: !0 })}</ul>` : O`<p class="muted mt-2 text-sm">Nenhuma aula aqui.</p>`}</details>`;
+  }
+  /** Trilhas de aprendizado do foco (questões escolhidas pelo professor). */
+  function secaoTrilhasFoco(area, sub, foco) {
+    return O`<section class="card" id="trilhas-foco" aria-labelledby="tf-titulo"><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="flex items-center gap-2 text-sm font-semibold" id="tf-titulo"><i data-lucide="route" class="h-4 w-4" aria-hidden="true"></i>Trilha de aprendizado</h2>${mfPode("aulas") ? O`<button type="button" class="btn btn-outline btn-sm" data-trilha-nova><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Nova trilha</button>` : ""}</div>
+      ${trilhasFoco.length ? O`<ul class="mt-3 space-y-2">${trilhasFoco.map(t => O`<li class="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><div class="flex flex-wrap items-center justify-between gap-2"><div class="min-w-0"><p class="font-semibold">${t.nome}</p><p class="muted text-xs">${Gt(t.itens.length, "questão", "questões")} escolhidas para aprender este foco</p></div>
+        <div class="flex items-center gap-1"><button type="button" class="btn btn-primary btn-sm" data-trilha-treinar="${t.id}"><i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i>Começar</button>${btn(`data-trilha-editar="${t.id}"`, "pencil", "Editar trilha")}${btn(`data-trilha-excluir="${t.id}"`, "trash-2", "Excluir trilha")}</div></div>
+        <details class="mt-2" data-k="tf|${t.id}" ${mfAberto("tf|" + t.id, false)}><summary class="muted cursor-pointer text-xs">Ver as questões</summary><ol class="mt-2 space-y-1.5 text-sm">${t.itens.map((it, n) => O`<li class="flex gap-2"><span class="muted w-5 shrink-0 text-right text-xs tabular-nums">${n + 1}.</span><a href="#/q/${encodeURIComponent(it.id)}" class="min-w-0 hover:underline"><b>${it.instituicao}${it.ano ? " " + it.ano : ""} · Q${it.numero}</b> <span class="muted">${it.enunciado.replace(/\[\[img:[^\]]+\]\]/g, "").replace(/\*+/g, "").slice(0, 110)}</span></a></li>`)}</ol></details></li>`)}</ul>` : O`<p class="muted mt-2 text-sm">${mfPode("aulas") ? "Escolha as melhores questões para aprender este foco e anexe aqui." : "Ainda não há uma trilha para este foco."}</p>`}</section>`;
   }
   function vFocoAulas() {
     const k = qy.foco, [area, sub, foco] = k.split("|"), seq = sequencia(k);
@@ -4962,6 +5147,7 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       <div class="flex flex-wrap items-center justify-between gap-2"><div>${mfCaminho({ area, subarea: sub, foco })}</div>
         <div class="flex flex-wrap items-center gap-2">${links}${mfBotoesSecoes()}</div></div>
       <div class="space-y-3">${corpo}</div>
+      ${secaoTrilhasFoco(area, sub, foco)}
       <div class="pt-3">${mfBotaoTreinar(area, sub, foco)}</div>`;
   }
   function vFoco() {
@@ -4983,6 +5169,19 @@ var mfVAulas = { render: async function (r, { query: qy }) {
     const vazios = d.cursos.filter(c => !d.aulas.some(a => a.cursoId === c.id)).sort(criado);
     return vazios.length ? O`<section class="card"><h2 class="mb-2 text-sm font-semibold">Cursos sem aulas ainda</h2><ul class="space-y-1 text-sm">${vazios.map(c => O`<li><a href="#/aulas?visao=curso" class="hover:underline">${c.nome}</a></li>`)}</ul></section>` : "";
   }
+  const semParte = t => String(t).replace(/\s*[-–—:|,]?\s*\(?\bparte\s*\d+\s*(?:\/|de)\s*\d+\)?/i, "").replace(/[\s\-–—:|,]+$/, "").replace(/^[\s\-–—:|,]+/, "").trim();
+  const nParte = t => { const m = /\bparte\s*(\d+)\s*(?:\/|de)\s*\d+/i.exec(String(t)); return m ? Number(m[1]) : 0; };
+  /** Grupos de aulas soltas que se chamam "… Parte n/m" e podem ser reunidas sozinhas. */
+  function juntaveis() {
+    const gs = {};
+    d.aulas.filter(a => !a.grupo && nParte(a.titulo)).forEach(a => { const stem = semParte(a.titulo); if (stem) (gs[`${a.moduloId}|${chaveFoco(a)}|${stem.toLowerCase()}`] = gs[`${a.moduloId}|${chaveFoco(a)}|${stem.toLowerCase()}`] || { nome: stem, aulas: [] }).aulas.push(a); });
+    return Object.values(gs).filter(g => g.aulas.length >= 2).map(g => ({ ...g, aulas: g.aulas.sort((x, y) => nParte(x.titulo) - nParte(y.titulo)) }));
+  }
+  function barraSel() {
+    const b = r.querySelector("#sel-bar"); if (!b) return;
+    b.classList.toggle("hidden", !selecionando); const n = r.querySelector("#sel-n"); if (n) n.textContent = sel.size;
+    const j = r.querySelector("#sel-juntar"); if (j) j.disabled = sel.size < 2;
+  }
   function desenhar() {
     const cursos = d.cursos.length, raiz = visao === "foco" && !qy.area && !qy.foco;
     r.innerHTML = String(O`
@@ -4993,16 +5192,24 @@ var mfVAulas = { render: async function (r, { query: qy }) {
             <a href="#/aulas?visao=foco" class="rounded-full px-3 py-1 ${visao === "foco" ? "bg-brand text-white" : "text-slate-600 dark:text-slate-300"}" ${visao === "foco" ? ot('aria-current="true"') : ""}>Por foco</a>
             <a href="#/aulas?visao=curso" class="rounded-full px-3 py-1 ${visao === "curso" ? "bg-brand text-white" : "text-slate-600 dark:text-slate-300"}" ${visao === "curso" ? ot('aria-current="true"') : ""}>Por curso</a>
           </div>
-          ${visao === "curso" ? mfBotoesSecoes() : ""}
-          ${mfPode("aulas") ? O`<button type="button" class="btn btn-primary btn-sm" data-novo-curso><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Curso</button>` : ""}
+          ${visao === "curso" && qy.modulo ? mfBotoesSecoes() : ""}
+          ${mfPode("aulas") && (qy.foco || qy.modulo) ? O`<button type="button" class="btn btn-outline btn-sm" data-juntar-modo aria-pressed="${selecionando ? "true" : "false"}"><i data-lucide="list-checks" class="h-4 w-4" aria-hidden="true"></i>${selecionando ? "Cancelar seleção" : "Selecionar aulas"}</button>${juntaveis().length ? O`<button type="button" class="btn btn-outline btn-sm" data-juntar-auto title="Reúne as aulas que têm “Parte 1/6”, “Parte 2/6”… no título"><i data-lucide="layers" class="h-4 w-4" aria-hidden="true"></i>Juntar partes automaticamente</button>` : ""}` : ""}
+          ${mfPode("aulas") && visao === "curso" && !qy.curso && !qy.modulo ? O`<button type="button" class="btn btn-primary btn-sm" data-novo-curso><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Curso</button>` : ""}
         </div>
       </div>
       <div class="mt-5 space-y-4">${visao === "curso" ? vCurso() : vFoco()}${raiz ? vVazios() : ""}</div>
-      ${!cursos ? $n("graduation-cap", "Nenhum curso ainda", "") : ""}`);
-    jn(r);
+      ${!cursos ? $n("graduation-cap", "Nenhum curso ainda", "") : ""}
+      <div id="sel-bar" class="fixed inset-x-0 bottom-0 z-30 hidden border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95"><div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3"><p class="text-sm"><b id="sel-n">0</b> aulas selecionadas</p><div class="flex gap-2"><button type="button" class="btn btn-outline btn-sm" id="sel-cancelar">Cancelar</button><button type="button" class="btn btn-primary btn-sm" id="sel-juntar"><i data-lucide="layers" class="h-4 w-4" aria-hidden="true"></i>Juntar em uma aula</button></div></div></div>`);
+    jn(r); barraSel();
   }
-  async function carregar() { d = await ge("listarAulas"); desenhar(); }
+  async function carregar() {
+    d = await ge("listarAulas");
+    trilhasFoco = [];
+    if (qy.foco) { try { trilhasFoco = (await ge("listarTrilhasFoco", { foco: qy.foco })).trilhas; } catch {} }
+    desenhar();
+  }
   mfLigarSecoes(r);
+  r.addEventListener("change", ev => { const c = ev.target.closest && ev.target.closest("[data-sel-aula]"); if (!c) return; c.checked ? sel.add(c.dataset.selAula) : sel.delete(c.dataset.selAula); barraSel(); });
   r.addEventListener("click", async ev => {
     const t = ev.target;
     if (t.closest("summary") && t.closest("button")) ev.preventDefault();
@@ -5010,14 +5217,14 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       onSubmit: async v => { await aoSalvar(v.nome.trim()); await carregar(); } });
     let b;
     if ((b = t.closest("[data-abrir-todos]"))) return mfAbrirTodos(r, b.dataset.abrirTodos === "1");
-    if (t.closest("[data-novo-curso]")) return nomear("Novo curso", "", async nome => { await ge("criarCurso", { nome }); be("Curso criado.", "ok", 2000); });
+    if (t.closest("[data-novo-curso]")) return nomear("Novo curso", "", async nome => { const c = await ge("criarCurso", { nome }); be("Curso criado.", "ok", 2000); if (c && c.id) location.hash = "#/aulas?visao=curso&curso=" + encodeURIComponent(c.id); });
     if ((b = t.closest("[data-curso-renomear]"))) { const c = cursoPorId(b.dataset.cursoRenomear); return nomear("Renomear curso", c.nome, async nome => { await ge("renomearCurso", { id: c.id, nome }); }); }
     if ((b = t.closest("[data-curso-excluir]"))) {
       const c = cursoPorId(b.dataset.cursoExcluir);
       if (!await Ac(`Excluir o curso “${c.nome}” com todos os módulos e aulas? Os arquivos também serão apagados.`, { confirmar: "Excluir", perigo: !0, titulo: "Excluir curso" })) return;
       const res = await ge("excluirCurso", { id: c.id }); await mfApagarArquivos(res.arquivos); be("Curso excluído.", "ok", 2000); return carregar();
     }
-    if ((b = t.closest("[data-novo-modulo]"))) { const cid = b.dataset.novoModulo; return nomear("Novo módulo", "", async nome => { await ge("criarModulo", { cursoId: cid, nome }); be("Módulo criado.", "ok", 2000); }); }
+    if ((b = t.closest("[data-novo-modulo]"))) { const cid = b.dataset.novoModulo; return nomear("Novo módulo", "", async nome => { const m = await ge("criarModulo", { cursoId: cid, nome }); be("Módulo criado.", "ok", 2000); if (m && m.id) location.hash = "#/aulas?visao=curso&modulo=" + encodeURIComponent(m.id); }); }
     if ((b = t.closest("[data-modulo-renomear]"))) { const m = moduloPorId(b.dataset.moduloRenomear); return nomear("Renomear módulo", m.nome, async nome => { await ge("renomearModulo", { id: m.id, nome }); }); }
     if ((b = t.closest("[data-modulo-excluir]"))) {
       const m = moduloPorId(b.dataset.moduloExcluir);
@@ -5025,6 +5232,38 @@ var mfVAulas = { render: async function (r, { query: qy }) {
       const res = await ge("excluirModulo", { id: m.id }); await mfApagarArquivos(res.arquivos); be("Módulo excluído.", "ok", 2000); return carregar();
     }
     if ((b = t.closest("[data-nova-aula]"))) { const [cid, mid] = b.dataset.novaAula.split("|"); return mfFormAula({ cursoId: cid, moduloId: mid, subfocos: d.subfocos, grupos: gruposExistentes(), aoSalvar: carregar }); }
+    if (t.closest("[data-juntar-modo]")) { selecionando = !selecionando; sel.clear(); return desenhar(); }
+    if (t.closest("#sel-cancelar")) { selecionando = false; sel.clear(); return desenhar(); }
+    if (t.closest("#sel-juntar")) {
+      const ids = [...r.querySelectorAll("[data-sel-aula]")].filter(x => x.checked).map(x => x.dataset.selAula), as = ids.map(id => d.aulas.find(x => x.id === id)).filter(Boolean);
+      if (as.length < 2) return be("Escolha pelo menos duas aulas.", "info", 2500);
+      if (new Set(as.map(a => a.moduloId + "|" + chaveFoco(a))).size > 1) return be("Só dá para juntar aulas do mesmo módulo e do mesmo foco.", "erro", 4000);
+      const sugestao = semParte(as[0].titulo) || as[0].titulo;
+      return pn({ titulo: "Juntar aulas em uma só", confirmar: "Juntar", corpo: O`<div class="space-y-3"><p class="text-sm">As ${as.length} aulas passam a aparecer em um único item, com as partes dentro, na ordem da lista:</p><ol class="list-decimal space-y-1 pl-5 text-sm">${as.map(a => O`<li>${a.titulo}</li>`)}</ol><div><label class="label" for="jn-nome">Nome da aula</label><input id="jn-nome" name="nome" class="input" maxlength="160" required value="${sugestao}"></div></div>`,
+        onSubmit: async v => { await ge("juntarAulas", { ids: as.map(a => a.id), nome: v.nome.trim() }); be("Aulas reunidas.", "ok", 2000); selecionando = false; sel.clear(); await carregar(); } });
+    }
+    if (t.closest("[data-juntar-auto]")) {
+      const gs = juntaveis(); if (!gs.length) return;
+      return pn({ titulo: "Juntar partes automaticamente", confirmar: `Juntar ${gs.length}`, corpo: O`<div class="space-y-2 text-sm"><p>Estas aulas têm “Parte n/m” no título e serão reunidas:</p><ul class="list-disc space-y-1 pl-5">${gs.map(g => O`<li><b>${g.nome}</b> — ${Gt(g.aulas.length, "parte", "partes")}</li>`)}</ul></div>`,
+        onSubmit: async () => { for (const g of gs) await ge("juntarAulas", { ids: g.aulas.map(a => a.id), partes: g.aulas.map(a => nParte(a.titulo)), nome: g.nome }); be(gs.length > 1 ? "Aulas reunidas." : "Aula reunida.", "ok", 2000); await carregar(); } });
+    }
+    if ((b = t.closest("[data-separar-grupo]"))) {
+      const ps = gruposMapa[b.dataset.separarGrupo]; if (!ps) return;
+      if (!await Ac(`Separar as ${ps.length} partes de “${ps[0].grupo}”? Cada uma volta a aparecer sozinha na lista.`, { confirmar: "Separar", titulo: "Separar aulas" })) return;
+      try { await ge("separarAulas", { ids: ps.map(a => a.id) }); be("Aulas separadas.", "ok", 2000); return carregar(); } catch (x) { return be(x.message, "erro"); }
+    }
+    if (t.closest("[data-trilha-nova]")) { const [area, subarea, foco] = qy.foco.split("|"); return mfTrilhaFocoForm({ area, subarea, foco, aoSalvar: carregar }); }
+    if ((b = t.closest("[data-trilha-editar]"))) { const [area, subarea, foco] = qy.foco.split("|"), tr = trilhasFoco.find(x => x.id === b.dataset.trilhaEditar); return mfTrilhaFocoForm({ area, subarea, foco, trilha: tr, aoSalvar: carregar }); }
+    if ((b = t.closest("[data-trilha-excluir]"))) {
+      const tr = trilhasFoco.find(x => x.id === b.dataset.trilhaExcluir);
+      if (!await Ac(`Excluir a trilha “${tr.nome}”? As questões continuam no banco.`, { confirmar: "Excluir", perigo: !0, titulo: "Excluir trilha" })) return;
+      try { await ge("excluirTrilhaFoco", { id: tr.id }); be("Trilha excluída.", "ok", 2000); return carregar(); } catch (x) { return be(x.message, "erro"); }
+    }
+    if ((b = t.closest("[data-trilha-treinar]"))) {
+      const tr = trilhasFoco.find(x => x.id === b.dataset.trilhaTreinar); if (!tr) return;
+      try { const ses = await ge("iniciarSessao", { tipo: "trilha", nome: tr.nome, filtro: { ids: tr.ids }, qtd: 0, ordem: "lista", modo: "imediato", tempoLimiteMin: 0 }); location.hash = "#/sessao/" + ses.sessaoId; } catch (x) { be(x.message, "erro"); }
+      return;
+    }
     if ((b = t.closest("[data-abrir-grupo]"))) { const ps = gruposMapa[b.dataset.abrirGrupo]; return ps && mfAbrirAula(ps[0], ps); }
     if ((b = t.closest("[data-abrir-aula]"))) { const a = d.aulas.find(x => x.id === b.dataset.abrirAula); return mfAbrirAula(a, sequencia(chaveFoco(a))); }
     if ((b = t.closest("[data-editar-aula]"))) { const a = d.aulas.find(x => x.id === b.dataset.editarAula); return mfFormAula({ aula: a, subfocos: d.subfocos, grupos: gruposExistentes(), aoSalvar: carregar }); }
