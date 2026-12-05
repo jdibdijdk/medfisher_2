@@ -4777,13 +4777,13 @@ var mfVPublica = { render: async function (r, { params }) {
   document.title = `${d.nome} · MedFisher`;
   window.addEventListener("hashchange", function volta() { if (!/^#\/publica\//.test(location.hash)) { document.title = tituloAntes; window.removeEventListener("hashchange", volta); } });
   const qs = d.questoes, N = qs.length, chave = "bq_pub_" + params.token;
-  let i = 0, sel = "", resp = {}, fim = false, enviando = false;
+  let i = 0, sel = "", resp = {}, fim = false, enviando = false, guia = false;
   try { const j = JSON.parse(sessionStorage.getItem(chave) || "null"); if (j && j.n === N) { i = Math.min(j.i || 0, Math.max(0, N - 1)); resp = j.resp || {}; fim = !!j.fim; } } catch {}
   const salvar = () => { try { sessionStorage.setItem(chave, JSON.stringify({ n: N, i, resp, fim })); } catch {} };
   const imgs = (q, pos) => Tc((q.imagens || []).filter(m => m.posicao === pos));
   const feitas = () => qs.filter(q => resp[q.id]).length;
   const corBolha = q => { const a = resp[q.id]; if (!a) return "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"; if (a.res.anulada || a.res.correta === null) return "bg-slate-400 text-white"; return a.res.correta ? "bg-teal-500 text-white" : "bg-red-600 text-white"; };
-  const mapa = () => O`<div class="flex flex-wrap gap-1.5" role="group" aria-label="Mapa de questões">${qs.map((q, k) => O`<button type="button" data-pub-ir="${k}" class="h-8 w-8 rounded-full text-xs font-semibold ${corBolha(q)} ${k === i && !fim ? "ring-2 ring-brand ring-offset-2 dark:ring-offset-slate-900" : ""}" aria-label="Questão ${k + 1}" ${k === i && !fim ? ot('aria-current="true"') : ""}>${k + 1}</button>`)}</div>`;
+  const mapa = () => O`<div class="flex flex-wrap gap-1.5" role="group" aria-label="Guia de questões">${qs.map((q, k) => O`<button type="button" data-pub-ir="${k}" class="h-8 w-8 rounded-full text-xs font-semibold ${corBolha(q)} ${k === i && !fim ? "ring-2 ring-brand ring-offset-2 dark:ring-offset-slate-900" : ""}" aria-label="Questão ${k + 1}" ${k === i && !fim ? ot('aria-current="true"') : ""}>${k + 1}</button>`)}</div>`;
   const cabecalho = O`<div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
     <div><h1 class="h1">${d.nome}</h1></div>`;
   const alternativa = (q, a, ans) => {
@@ -4833,7 +4833,9 @@ var mfVPublica = { render: async function (r, { params }) {
   }
   function desenhar() {
     r.innerHTML = String(O`<div class="mx-auto mt-6 max-w-2xl space-y-4 px-1 pb-28">${cabecalho}
-      ${N ? (fim ? resumo() : O`<div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm font-semibold" aria-live="polite">Questão ${i + 1} de ${N}</p><span class="muted text-xs">${feitas()} respondida${feitas() === 1 ? "" : "s"}</span></div>${mapa()}${tela()}`) : $n("file-question", "Sem questões", "Esta trilha não tem questões no momento.")}</div>`);
+      ${N ? (fim ? resumo() : O`<div class="flex flex-wrap items-center justify-between gap-2"><div><p class="text-sm font-semibold" aria-live="polite">Questão ${i + 1} de ${N}</p><p class="muted text-xs">${feitas()} respondida${feitas() === 1 ? "" : "s"}</p></div>
+        ${N > 1 ? O`<button type="button" class="btn btn-outline btn-sm" data-pub-guia aria-expanded="${guia ? "true" : "false"}" aria-controls="pub-guia"><i data-lucide="layout-grid" class="h-4 w-4" aria-hidden="true"></i>Guia de questões</button>` : ""}</div>
+      ${N > 1 && guia ? O`<div id="pub-guia" class="card">${mapa()}</div>` : ""}${tela()}`) : $n("file-question", "Sem questões", "Esta trilha não tem questões no momento.")}</div>`);
     jn(r); mfCarregarImagens(r); salvar();
     if (N && !fim) mfFundo(qs[i].area);
   }
@@ -4855,7 +4857,8 @@ var mfVPublica = { render: async function (r, { params }) {
     if (t.closest("[data-pub-ver]")) return responder("");
     if (t.closest("[data-pub-prox]")) return proxima();
     if (t.closest("[data-pub-ant]")) return ir(i - 1);
-    const b = t.closest("[data-pub-ir]"); if (b) { window.scrollTo(0, 0); return ir(Number(b.dataset.pubIr)); }
+    if (t.closest("[data-pub-guia]")) { guia = !guia; return redesenhar(); }
+    const b = t.closest("[data-pub-ir]"); if (b) { guia = false; window.scrollTo(0, 0); return ir(Number(b.dataset.pubIr)); }
     if (t.closest("[data-pub-refazer]")) { resp = {}; sel = ""; i = 0; fim = false; desenhar(); window.scrollTo(0, 0); }
   });
   const tecla = ev => {
@@ -6631,7 +6634,7 @@ function NA(r){let s=r.length,i=512/s,a=r.map((o,u)=>{let l=24+u*i+i*.18,B=i*.64
       ${Ie?O`<span class="muted inline-flex items-center gap-1" title="Tempo total da prova"><i data-lucide="clock" class="h-4 w-4" aria-hidden="true"></i><span id="t-q">0:00</span></span>`:""}
       ${qe?O`<span class="inline-flex items-center gap-1 font-semibold" title="Tempo restante"><i data-lucide="hourglass" class="h-4 w-4" aria-hidden="true"></i><span id="t-s">--:--</span></span>`:""}
       <button type="button" class="btn btn-outline btn-sm" id="b-aleat" title="Embaralhar a ordem das questões"><i data-lucide="shuffle" class="h-4 w-4" aria-hidden="true"></i><span class="hidden sm:inline">Ordem aleatória</span></button>
-      <button type="button" class="btn btn-outline btn-sm" id="b-mapa" aria-expanded="false" aria-controls="mapa"><i data-lucide="layout-grid" class="h-4 w-4" aria-hidden="true"></i><span class="hidden sm:inline">Mapa</span></button>
+      <button type="button" class="btn btn-outline btn-sm" id="b-mapa" aria-expanded="false" aria-controls="mapa"><i data-lucide="layout-grid" class="h-4 w-4" aria-hidden="true"></i><span class="hidden sm:inline">Guia de questões</span></button>
     </div>
   </div>
   <div id="mapa" class="card mt-3 hidden"></div>
@@ -6642,7 +6645,7 @@ function NA(r){let s=r.length,i=512/s,a=r.map((o,u)=>{let l=24+u*i+i*.18,B=i*.64
       <button type="button" class="btn btn-primary" id="b-prox"></button>
     </div>
   </div>`);let rt=V=>r.querySelector(V);async function qr(V,M=8){let ce=i.slice(V,V+M).filter(xe=>!o.has(xe));if(!ce.length)return;(await ge("buscarQuestao",{ids:ce,revelar:!1,contextoId:xt})).itens.forEach(xe=>co(xe))}function co(V){o.set(V.id,V),V.estado.favorita?l.add(V.id):l.delete(V.id),V.estado.revisar?B.add(V.id):B.delete(V.id),v[V.id]===void 0&&(v[V.id]=V.estado.nota||"")}async function lo(V){let M=o.get(V);if(!M||M.gabarito!==void 0||Ie&&M.alternativas.length||!u[V])return;(await ge("buscarQuestao",{ids:[V],revelar:!0,contextoId:xt,discursiva:!0})).itens.forEach(ye=>{ye.estado.marcada=u[V].marcada,co(ye)})}function Hi(V){let M=d[V.id]||{};return mfDividirComentario({gab:M.gabarito!==void 0?M.gabarito:V.gabarito,com:M.comentario!==void 0?M.comentario:V.comentario,alts:M.alternativas||V.alternativas,dist:M.distribuicao!==void 0?M.distribuicao:V.distribuicao,imgsCom:M.imagens||(V.imagens||[]).filter(ce=>ce.posicao==="comentario")})}let Bo=V=>{let M=u[V];return M?Ie?["bg-sky-500 text-white","respondida"]:M.correta===!0?["bg-teal-500 text-white","certa"]:M.correta===!1?["bg-red-600 text-white","errada"]:["bg-slate-400 text-white","anulada"]:["bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200","em branco"]};function Mn(){rt("#mapa").innerHTML=String(O`
-      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Mapa de questões">
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Guia de questões">
         ${i.map((V,M)=>{let[ce,ye]=Bo(V);return O`<button type="button" data-ir="${M}" class="h-8 w-8 rounded-full text-xs font-semibold ${ce} ${M===z?"ring-2 ring-brand ring-offset-2 dark:ring-offset-slate-900":""} ${l.has(V)?"outline outline-2 outline-rose-400":""}" aria-label="Questão ${M+1}: ${ye}${l.has(V)?", favorita":""}" ${M===z?ot('aria-current="true"'):""}>${M+1}</button>`})}
       </div>
       <p class="muted mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
