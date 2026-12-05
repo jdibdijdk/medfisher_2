@@ -4513,7 +4513,10 @@ function mfBotaoTreinar(area, sub, foco) {
 }
 
 // ── Compartilhar: questão em imagem (JPEG) e links públicos de questão ou trilha ──
-function mfLinkPublico(token) { return location.href.split("#")[0] + "#/publica/" + token; }
+/** Nome em letras minúsculas, sem acento e com hífens, para ir no fim do link. */
+function mfSlug(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, ""); }
+/** Link público; o nome da trilha aparece no final do endereço (…/publica/código/nome-da-trilha). */
+function mfLinkPublico(token, nome) { const sl = mfSlug(nome); return location.href.split("#")[0] + "#/publica/" + token + (sl ? "/" + sl : ""); }
 /** Contorno arredondado (compatível com navegadores sem ctx.roundRect). */
 function mfRetRedondo(x, a, b, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -4724,23 +4727,34 @@ async function mfCompartilharQuestao(q) {
 }
 /** Diálogo de compartilhamento de uma trilha (só o dono): link público com as questões da trilha. */
 async function mfCompartilharTrilha(trilhaId, nome) {
-  let st = { ativo: false, token: "" };
+  let st = { ativo: false, token: "", total: 0 };
   try { st = await ge("compartilhamentoDe", { tipo: "trilha", ref: trilhaId }); } catch {}
-  const link = t => t ? mfLinkPublico(t) : "";
+  const link = t => t ? mfLinkPublico(t, nome) : "";
+  const mensagem = (u, n) => `Resolva a trilha “${nome}”${n ? " (" + Gt(n, "questão", "questões") + ")" : ""} no MedFisher, uma questão de cada vez:\n${u}`;
+  let total = st.total || 0;
   pn({ titulo: `Compartilhar: ${nome}`, largo: !0, confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3">
-    <p class="text-sm">Quem tiver o link resolve as questões desta trilha, sem login. As questões são as de agora: se você mudar a trilha, ative o link de novo.</p>
+    <p class="text-sm">Quem tiver o link resolve as questões desta trilha <strong>uma a uma</strong>, como na resolução normal, sem precisar de login. O nome da trilha aparece no link. As questões são as de agora: se você mudar a trilha, ative o link de novo.</p>
     ${mfSwitch("tr-pub", "globe", "Link público da trilha", "Ative para criar um link. Desative para que ele deixe de funcionar.", st.ativo, false)}
-    <div id="tr-link" class="${st.ativo ? "" : "hidden"} space-y-2"><input id="tr-url" readonly class="input text-xs" value="${link(st.token)}"><div class="flex flex-wrap gap-2"><button type="button" class="btn btn-outline btn-sm" id="tr-copiar"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar link</button><a class="btn btn-outline btn-sm" id="tr-abrir" href="${link(st.token)}" target="_blank" rel="noopener"><i data-lucide="external-link" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div></div>` });
+    <div id="tr-link" class="${st.ativo ? "" : "hidden"} space-y-2"><input id="tr-url" readonly class="input text-xs" value="${link(st.token)}"><div class="flex flex-wrap gap-2"><button type="button" class="btn btn-outline btn-sm" id="tr-copiar"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar link</button><button type="button" class="btn btn-outline btn-sm" id="tr-msg"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar mensagem com o nome</button><button type="button" class="btn btn-primary btn-sm" id="tr-enviar"><i data-lucide="send" class="h-4 w-4" aria-hidden="true"></i>Enviar</button><a class="btn btn-ghost btn-sm" id="tr-abrir" href="${link(st.token)}" target="_blank" rel="noopener"><i data-lucide="external-link" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div></div>` });
   const dlg = mfDialogoTopo();
   if (!dlg) return;
   jn(dlg);
-  dlg.addEventListener("click", ev => { if (ev.target.closest("#tr-copiar")) { const i = dlg.querySelector("#tr-url"); navigator.clipboard.writeText(i.value).then(() => be("Link copiado.", "ok", 1800), () => { i.select(); }); } });
+  const copiar = (txt, ok) => navigator.clipboard.writeText(txt).then(() => be(ok, "ok", 1800), () => { const i = dlg.querySelector("#tr-url"); i && i.select(); be("Selecione e copie o link.", "info", 3000); });
+  dlg.addEventListener("click", async ev => {
+    const url = () => dlg.querySelector("#tr-url").value;
+    if (ev.target.closest("#tr-copiar")) copiar(url(), "Link copiado.");
+    if (ev.target.closest("#tr-msg")) copiar(mensagem(url(), total), "Mensagem copiada.");
+    if (ev.target.closest("#tr-enviar")) {
+      if (navigator.share) { try { await navigator.share({ title: nome, text: mensagem(url(), total).split("\n")[0], url: url() }); } catch (x) { if (!x || x.name !== "AbortError") copiar(mensagem(url(), total), "Mensagem copiada."); } }
+      else copiar(mensagem(url(), total), "Mensagem copiada.");
+    }
+  });
   dlg.addEventListener("change", async ev => {
     if (ev.target.id !== "tr-pub") return;
     try {
       const r = await ge("compartilhar", { tipo: "trilha", ref: trilhaId, ativar: ev.target.checked });
       const div = dlg.querySelector("#tr-link");
-      if (r.ativo) { const u = link(r.token); dlg.querySelector("#tr-url").value = u; dlg.querySelector("#tr-abrir").href = u; div.classList.remove("hidden"); be(`Link criado: ${r.total} questões.`, "ok", 2500); }
+      if (r.ativo) { total = r.total; const u = link(r.token); dlg.querySelector("#tr-url").value = u; dlg.querySelector("#tr-abrir").href = u; div.classList.remove("hidden"); be(`Link criado: ${r.total} questões.`, "ok", 2500); }
       else { div.classList.add("hidden"); be("Link público desativado.", "info", 2000); }
     } catch (x) { ev.target.checked = !ev.target.checked; be(x.message, "erro"); }
   });
@@ -4758,52 +4772,105 @@ var mfVPublica = { render: async function (r, { params }) {
   let d;
   try { d = await ge("publico", { token: params.token }, { usuario: "01" }); }
   catch (x) { r.innerHTML = String(O`<div class="mx-auto mt-10 max-w-md"><div class="card text-center"><p class="h2">Link indisponível</p><p class="muted mt-2 text-sm">${x.message}</p><a class="btn btn-outline mt-4" href="#/">Ir ao MedFisher</a></div></div>`); return; }
-  const porId = {};
-  d.questoes.forEach(q => { porId[q.id] = q; });
+  // o nome da trilha vai para o título da aba e é restaurado ao sair da página
+  const tituloAntes = document.title;
+  document.title = `${d.nome} · MedFisher`;
+  window.addEventListener("hashchange", function volta() { if (!/^#\/publica\//.test(location.hash)) { document.title = tituloAntes; window.removeEventListener("hashchange", volta); } });
+  const qs = d.questoes, N = qs.length, chave = "bq_pub_" + params.token;
+  let i = 0, sel = "", resp = {}, fim = false, enviando = false;
+  try { const j = JSON.parse(sessionStorage.getItem(chave) || "null"); if (j && j.n === N) { i = Math.min(j.i || 0, Math.max(0, N - 1)); resp = j.resp || {}; fim = !!j.fim; } } catch {}
+  const salvar = () => { try { sessionStorage.setItem(chave, JSON.stringify({ n: N, i, resp, fim })); } catch {} };
   const imgs = (q, pos) => Tc((q.imagens || []).filter(m => m.posicao === pos));
-  const cartao = q => {
-    const objetiva = q.alternativas.length > 0, partes = q.formato === "partes";
-    const rotulo = [q.instituicao, mfAno(q), q.provaNome && q.provaNome !== q.instituicao ? q.provaNome : ""].filter(Boolean).join(" · ") + " · Questão " + q.numero;
-    const corpoAlt = objetiva ? O`<div class="mt-4 space-y-2">${q.alternativas.map(a => O`<div><button type="button" class="w-full rounded-xl border border-slate-200 bg-white p-3 text-left text-[15px] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900" data-pub-alt="${a.letra}" data-pub-q="${q.id}"><span class="font-semibold">${a.letra})</span> <span class="texto-questao">${mfFmt(a.texto, q.imagens)}</span></button>${imgs(q, "alternativa_" + a.letra)}</div>`)}</div>`
-      : partes ? O`<div class="mt-4"><button type="button" class="btn btn-outline" data-pub-partes="${q.id}">Ver as resoluções</button></div>`
-      : O`<div class="mt-4 space-y-3"><textarea class="input" rows="4" placeholder="Escreva sua resposta"></textarea><button type="button" class="btn btn-outline" data-pub-disc="${q.id}">Ver a resposta esperada</button></div>`;
-    return O`<article class="card space-y-2" data-pub-card="${q.id}"><p class="text-xs muted">${rotulo}</p><p class="text-xs muted">${[q.area, q.subarea, q.foco].filter(Boolean).join(" › ")}</p>
-      <div class="texto-questao mt-3 text-[15px] leading-relaxed">${mfFmt(q.enunciado, q.imagens)}</div>${imgs(q, "enunciado")}${corpoAlt}<div data-pub-res="${q.id}"></div></article>`;
+  const feitas = () => qs.filter(q => resp[q.id]).length;
+  const corBolha = q => { const a = resp[q.id]; if (!a) return "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"; if (a.res.anulada || a.res.correta === null) return "bg-slate-400 text-white"; return a.res.correta ? "bg-teal-500 text-white" : "bg-red-600 text-white"; };
+  const mapa = () => O`<div class="flex flex-wrap gap-1.5" role="group" aria-label="Mapa de questões">${qs.map((q, k) => O`<button type="button" data-pub-ir="${k}" class="h-8 w-8 rounded-full text-xs font-semibold ${corBolha(q)} ${k === i && !fim ? "ring-2 ring-brand ring-offset-2 dark:ring-offset-slate-900" : ""}" aria-label="Questão ${k + 1}" ${k === i && !fim ? ot('aria-current="true"') : ""}>${k + 1}</button>`)}</div>`;
+  const cabecalho = O`<div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
+    <div><h1 class="h1">${d.nome}</h1></div>`;
+  const alternativa = (q, a, ans) => {
+    const objRes = ans && ans.res, certa = objRes && objRes.gabarito === a.letra && !objRes.anulada, errada = objRes && ans.alt === a.letra && !certa && !objRes.anulada;
+    const marcada = !ans && sel === a.letra;
+    const caixa = certa ? "border-teal-400 dark:border-teal-500" : errada ? "border-red-600 dark:border-red-500" : marcada ? "border-brand bg-brand/5 dark:border-sky-400 dark:bg-sky-950" : "border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60";
+    const letra = certa ? "bg-teal-500 text-white" : errada ? "bg-red-600 text-white" : marcada ? "bg-brand text-white" : "bg-slate-100 text-brand dark:bg-slate-800 dark:text-slate-100";
+    const just = ans && objRes && (objRes.alternativas.find(x => x.letra === a.letra) || {}).comentario;
+    return O`<div><button type="button" role="radio" aria-checked="${marcada ? "true" : "false"}" data-pub-alt="${a.letra}" ${ans ? ot("disabled") : ""} class="flex w-full min-w-0 items-center gap-4 rounded-2xl border-2 px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${caixa}">
+      <span class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${letra}">${a.letra}</span>
+      <span class="min-w-0 flex-1"><span class="texto-questao text-[15px] leading-relaxed ${certa ? "font-semibold" : ""}">${mfFmt(a.texto, q.imagens)}</span>${imgs(q, "alternativa_" + a.letra)}</span></button>
+      ${just ? O`<div class="texto-questao ml-[3.75rem] mt-1 rounded-xl bg-slate-50 p-3 text-sm leading-relaxed dark:bg-slate-800/60">${mfFmt(just, q.imagens)}</div>` : ""}</div>`;
   };
-  r.innerHTML = String(O`<div class="mx-auto mt-6 max-w-2xl space-y-4 px-1">
-    <div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">Questões compartilhadas</p></div></div>
-    <div><h1 class="h1">${d.nome}</h1><p class="muted text-sm">${Gt(d.questoes.length, "questão", "questões")} · cada resposta é conferida ao ser marcada</p></div>
-    ${d.questoes.length ? d.questoes.map(cartao) : $n("file-question", "Sem questões", "Esta trilha não tem questões no momento.")}</div>`);
-  jn(r);
-  mfCarregarImagens(r);
-  const resultado = async (qid, alternativa) => {
-    const q = porId[qid];
-    const res = await ge("revelarPublico", { token: params.token, questaoId: qid, alternativa: alternativa || "" }, { usuario: "01" });
-    const box = r.querySelector(`[data-pub-res="${qid}"]`);
-    const escolhida = res.escolhida;
-    const conteudo = O`<div class="mt-4 space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
-      ${alternativa && q.alternativas.length ? (res.anulada ? O`<span class="chip" style="--bg:#F1F5F9;--fg:#475569">Questão anulada</span>` : res.correta ? O`<span class="chip" style="--bg:#CCFBF1;--fg:#0F766E">Você acertou</span>` : O`<span class="chip" style="--bg:#FEE2E2;--fg:#B91C1C">Você errou</span>`) : ""}
-      ${res.gabarito && !res.anulada ? O`<p class="text-sm font-semibold">${q.alternativas.length ? "Gabarito: " + res.gabarito : "Resposta esperada"}</p>` : ""}
-      ${res.comentario ? O`<div class="texto-questao text-sm leading-relaxed">${mfFmt(res.comentario, q.imagens)}</div>` : ""}
-      ${q.formato === "partes" ? res.alternativas.map((a, i) => O`<div class="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/60"><p class="font-semibold">Comando ${a.letra}</p><div class="texto-questao">${mfFmt(a.comentario || "Sem resolução cadastrada.", q.imagens)}</div></div>`) : ""}
-      ${q.alternativas.length ? res.alternativas.filter(a => a.comentario).map(a => O`<p class="text-sm"><b>${a.letra})</b> ${mfFmt(a.comentario, q.imagens)}</p>`) : ""}
-      ${imgs(q, "comentario")}</div>`;
-    box.innerHTML = String(conteudo);
-    jn(box); mfCarregarImagens(box);
+  const resolucao = (q, ans) => {
+    const res = ans.res;
+    return O`<section class="mt-6 space-y-3 rounded-2xl bg-slate-50 p-5 dark:bg-slate-800/60">
+      ${q.alternativas.length ? (res.anulada ? O`<span class="chip" style="--bg:#F1F5F9;--fg:#475569"><i data-lucide="ban" aria-hidden="true"></i>Questão anulada</span>` : res.correta ? O`<span class="chip" style="--bg:#CCFBF1;--fg:#0F766E"><i data-lucide="circle-check" aria-hidden="true"></i>Você acertou</span>` : O`<span class="chip" style="--bg:#FEE2E2;--fg:#B91C1C"><i data-lucide="circle-x" aria-hidden="true"></i>Você errou · gabarito ${res.gabarito}</span>`) : ""}
+      ${!q.alternativas.length && res.gabarito ? O`<div><p class="h2 mb-2">Resposta esperada</p><div class="texto-questao text-[15px] font-semibold leading-relaxed">${mfFmt(res.gabarito, q.imagens)}</div></div>` : ""}
+      ${q.formato === "partes" ? res.alternativas.map(a => O`<div class="rounded-lg bg-white p-3 text-sm dark:bg-slate-900"><p class="font-semibold">Comando ${a.letra}</p><div class="texto-questao">${mfFmt(a.comentario || "Sem resolução cadastrada.", q.imagens)}</div></div>`) : ""}
+      ${res.comentario ? O`<div><p class="h2 mb-2">${q.alternativas.length ? "Resolução" : "Comentário"}</p><div class="texto-questao text-[15px] leading-relaxed">${mfFmt(res.comentario, q.imagens)}</div></div>` : ""}
+      ${imgs(q, "comentario")}</section>`;
   };
-  r.addEventListener("click", async ev => {
-    const t = ev.target;
-    try {
-      const alt = t.closest("[data-pub-alt]");
-      if (alt) { if (r.querySelector(`[data-pub-res="${alt.dataset.pubQ}"]`).innerHTML) return; return resultado(alt.dataset.pubQ, alt.dataset.pubAlt); }
-      const disc = t.closest("[data-pub-disc]");
-      if (disc) return resultado(disc.dataset.pubDisc, "");
-      const par = t.closest("[data-pub-partes]");
-      if (par) return resultado(par.dataset.pubPartes, "");
-    } catch (x) { be(x.message, "erro"); }
+  function tela() {
+    const q = qs[i], ans = resp[q.id], obj = q.alternativas.length > 0, partes = q.formato === "partes";
+    const corpo = obj ? O`<div class="space-y-2" role="radiogroup" aria-label="Alternativas">${q.alternativas.map(a => alternativa(q, a, ans))}</div>`
+      : ans ? "" : partes ? O`<button type="button" class="btn btn-outline" data-pub-ver="1">Ver as resoluções</button>` : O`<div class="space-y-3"><label class="label" for="pub-txt">Sua resposta</label><textarea id="pub-txt" class="input" rows="5" placeholder="Escreva sua resposta"></textarea><button type="button" class="btn btn-outline" data-pub-ver="1">Ver a resposta esperada</button></div>`;
+    const ultima = i === N - 1;
+    return O`<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" data-pub-card="${q.id}">
+      <header class="px-5 py-5 sm:px-8"><h2 class="text-lg font-bold text-brand dark:text-slate-100">Questão ${q.numero}</h2><div class="mt-2 flex flex-wrap items-center gap-2">${kC("graduation-cap", [q.instituicao, mfAno(q), q.provaNome && q.provaNome !== q.instituicao ? q.provaNome : ""].filter(Boolean).join(" · "))}${mfCaminho(q)}</div></header>
+      <hr class="border-slate-200 dark:border-slate-800">
+      <div class="px-5 py-6 sm:px-8"><div class="texto-questao text-base leading-relaxed">${mfFmt(q.enunciado, q.imagens)}</div>${imgs(q, "enunciado")}</div>
+      <hr class="border-slate-200 dark:border-slate-800">
+      <div class="px-5 py-6 sm:px-8">${corpo}${ans ? resolucao(q, ans) : ""}</div></article>
+      <div class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95"><div class="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
+        <button type="button" class="btn btn-outline" data-pub-ant ${i === 0 ? ot("disabled") : ""}><i data-lucide="chevron-left" class="h-4 w-4" aria-hidden="true"></i>Anterior</button>
+        ${obj && !ans ? O`<button type="button" class="btn btn-primary" data-pub-resp ${sel && !enviando ? "" : ot("disabled")}>${enviando ? "Conferindo…" : "Responder"}</button>`
+          : O`<button type="button" class="btn btn-primary" data-pub-prox>${ultima ? O`Concluir<i data-lucide="check" class="h-4 w-4" aria-hidden="true"></i>` : O`Próxima<i data-lucide="chevron-right" class="h-4 w-4" aria-hidden="true"></i>`}</button>`}</div></div>`;
+  }
+  function resumo() {
+    const obj = qs.filter(q => q.alternativas.length), ac = obj.filter(q => resp[q.id] && resp[q.id].res.correta === true).length, er = obj.filter(q => resp[q.id] && resp[q.id].res.correta === false).length, br = obj.filter(q => !resp[q.id]).length;
+    return O`<section class="card space-y-4 text-center"><span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-teal-50 text-teal-600"><i data-lucide="trophy" class="h-7 w-7" aria-hidden="true"></i></span>
+      <h2 class="h1">Trilha concluída</h2>
+      <dl class="mx-auto grid max-w-sm grid-cols-3 gap-3">${[["Acertos", ac], ["Erros", er], ["Em branco", br]].map(([t, v]) => O`<div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"><dt class="muted text-xs font-semibold">${t}</dt><dd class="mt-0.5 text-xl font-semibold tabular-nums">${v}</dd></div>`)}</dl>
+      ${obj.length ? O`<p class="muted text-sm">${obj.length ? "Aproveitamento: " + Math.round(ac / obj.length * 100) + "% das questões objetivas." : ""}</p>` : ""}
+      <div class="flex flex-wrap justify-center gap-2"><button type="button" class="btn btn-outline" data-pub-refazer>Resolver de novo</button><a class="btn btn-primary" href="#/">Conhecer o MedFisher</a></div>
+      <div class="text-left"><p class="h2 mb-2">Suas respostas</p>${mapa()}</div></section>`;
+  }
+  function desenhar() {
+    r.innerHTML = String(O`<div class="mx-auto mt-6 max-w-2xl space-y-4 px-1 pb-28">${cabecalho}
+      ${N ? (fim ? resumo() : O`<div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm font-semibold" aria-live="polite">Questão ${i + 1} de ${N}</p><span class="muted text-xs">${feitas()} respondida${feitas() === 1 ? "" : "s"}</span></div>${mapa()}${tela()}`) : $n("file-question", "Sem questões", "Esta trilha não tem questões no momento.")}</div>`);
+    jn(r); mfCarregarImagens(r); salvar();
+    if (N && !fim) mfFundo(qs[i].area);
+  }
+  /** Redesenha mantendo a posição da rolagem (ao marcar uma alternativa). */
+  function redesenhar() { const y = window.scrollY; desenhar(); window.scrollTo(0, y); }
+  async function responder(alt) {
+    const q = qs[i]; if (enviando || resp[q.id]) return;
+    enviando = true; desenhar();
+    try { const res = await ge("revelarPublico", { token: params.token, questaoId: q.id, alternativa: alt }, { usuario: "01" }); resp[q.id] = { alt, res }; sel = ""; }
+    catch (x) { be(x.message, "erro"); }
+    enviando = false; desenhar();
+  }
+  const ir = k => { i = Math.max(0, Math.min(N - 1, k)); sel = ""; fim = false; desenhar(); window.scrollTo(0, 0); };
+  const proxima = () => { if (i >= N - 1) { fim = true; desenhar(); window.scrollTo(0, 0); } else ir(i + 1); };
+  r.addEventListener("click", ev => {
+    const t = ev.target, q = qs[i];
+    const alt = t.closest("[data-pub-alt]"); if (alt && q && !resp[q.id]) { sel = alt.dataset.pubAlt; return redesenhar(); }
+    if (t.closest("[data-pub-resp]") && sel) return responder(sel);
+    if (t.closest("[data-pub-ver]")) return responder("");
+    if (t.closest("[data-pub-prox]")) return proxima();
+    if (t.closest("[data-pub-ant]")) return ir(i - 1);
+    const b = t.closest("[data-pub-ir]"); if (b) { window.scrollTo(0, 0); return ir(Number(b.dataset.pubIr)); }
+    if (t.closest("[data-pub-refazer]")) { resp = {}; sel = ""; i = 0; fim = false; desenhar(); window.scrollTo(0, 0); }
   });
+  const tecla = ev => {
+    if (!document.body.contains(r) || !/^#\/publica\//.test(location.hash)) return void document.removeEventListener("keydown", tecla);
+    if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || fim || !N) return;
+    const tg = (ev.target.tagName || "").toLowerCase(); if (tg === "input" || tg === "textarea" || tg === "select") return;
+    const q = qs[i], k = ev.key.toUpperCase();
+    if (q.alternativas.some(a => a.letra === k) && !resp[q.id]) { ev.preventDefault(); sel = k; return redesenhar(); }
+    if (ev.key === "Enter") { ev.preventDefault(); if (resp[q.id]) return proxima(); if (sel) return responder(sel); }
+    if (ev.key === "ArrowRight" && resp[q.id]) { ev.preventDefault(); proxima(); }
+    if (ev.key === "ArrowLeft") { ev.preventDefault(); ir(i - 1); }
+  };
+  document.addEventListener("keydown", tecla);
+  desenhar();
 } };
-
 
 // ── Modelos para a IA montar o JSON de importação ──
 var MF_PROMPT_GERAL = `MODELO PARA IA — importação de provas e questões no MedFisher
@@ -6906,7 +6973,7 @@ function ew(r,e){let t={erroGeral:null,prova:null,total:0,validas:0,erros:[],ima
           <div class="w-40"><label class="label">Sele\xE7\xE3o</label><select class="input" data-selecao="${B.id}" ${mfPode("provas")?"":ot("disabled")}><option value="">Sem sele\xE7\xE3o</option>${(u.facetas.selecoes||[]).map(x=>O`<option ${x===B.selecao?ot("selected"):""}>${x}</option>`)}</select></div>
           ${mfPode("questoes")&&B.selecao==="Autoral"?O`<a href="#/prova-nova?prova=${B.id}" class="btn btn-outline">Gerenciar questões</a>`:""}${mfPode("provas")?O`<button type="submit" class="btn btn-outline">Salvar</button>`:""}
           <button type="button" class="btn btn-ghost px-2 text-rose-700 dark:text-rose-400" data-excluir-prova="${B.id}" data-nome="${B.instituicao} ${mfAno(B)}${B.rotulo?" \xB7 "+B.rotulo:""}" aria-label="Excluir a prova ${B.instituicao} ${mfAno(B)}${B.rotulo?" \xB7 "+B.rotulo:""}" title="Excluir prova"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button>
-        </form>`)}`:O`<p class="muted text-sm">Nenhuma prova importada ainda.</p>`),jn()}catch(u){i.innerHTML=String(O`<p class="text-sm text-rose-600">${u.message}</p>`)}}i.addEventListener("change",async u=>{let l=u.target.closest("[data-selecao]");if(!l)return;try{await ge("definirSelecao",{provaId:l.dataset.selecao,selecao:l.value}),be("Sele\xE7\xE3o salva.","ok",1800)}catch(B){be(B.message,"erro")}}),i.addEventListener("click",u=>{let l=u.target.closest("[data-excluir-prova]");l&&mfExcluirProva(l.dataset.excluirProva,l.dataset.nome,a)}),i.addEventListener("submit",async u=>{u.preventDefault();let l=u.target,B=l.querySelector("button");B.disabled=!0;try{let d=await ge("renomearProva",{provaId:l.dataset.prova,instituicao:l.inst.value.trim(),ano:/^\d{4}$/.test(l.ano.value)?Number(l.ano.value):void 0});be(`Prova renomeada em ${d.questoes} ${d.questoes===1?"quest\xE3o":"quest\xF5es"}.`,"ok"),await a()}catch(d){be(d.message,"erro",6e3),B.disabled=!1}}),a(),r.querySelector("#p-tema").value=e.tema||"auto";async function o(u){try{Ee.prefs=await ge("salvarPrefs",{prefs:u}),Ys(),be("Prefer\xEAncia salva.","ok",1800)}catch(l){be(l.message,"erro")}}r.querySelector("#p-foco").addEventListener("change",u=>o({ocultarFoco:u.target.checked})),r.querySelector("#p-area").addEventListener("change",u=>o({ocultarArea:u.target.checked})),r.querySelector("#p-tema").addEventListener("change",u=>o({tema:u.target.value})),r.querySelector("#p-fonte").addEventListener("change",u=>o({fonte:u.target.value})),r.querySelector("#b-sair").addEventListener("click",()=>{Ki(),location.hash="#/login",location.reload()})}crypto.randomUUID||(crypto.randomUUID=()=>("10000000-1000-4000-8000"+-1e11).replace(/[018]/g,r=>(r^crypto.getRandomValues(new Uint8Array(1))[0]&15>>r/4).toString(16)));Jv();document.addEventListener("bq:erro-nuvem",r=>be("Falha ao salvar na nuvem: "+(r.detail&&r.detail.message||"verifique as regras do Firestore e a conex\xE3o."),"erro",8e3));var ZA={"mf/publica":mfVPublica,"mf/medrats":mfVMedRats,"mf/grupo":mfVGrupo,"mf/convite":mfVConvite,"mf/usuarios":mfVUsuarios,"mf/perfil":mfVPerfil,"mf/reclass":mfVReclass,"mf/provanova":mfVNovaProva,"mf/aulas":mfVAulas,"mf/caderno":mfVCaderno,"mf/tax":mfVTax,"./views/login.js":Pg,"./views/dashboard.js":Fg,"./views/questoes.js":Lg,"./views/player.js":Gg,"./views/trilhas.js":qg,"./views/simulados.js":Hg,"./views/relatorio.js":Ug,"./views/importar.js":$g,"./views/ajustes.js":Jg},e1=[{re:/^\/login$/,mod:"./views/login.js",publica:!0,nav:null},{re:/^\/$/,mod:"./views/dashboard.js",nav:"inicio"},{re:/^\/questoes$/,mod:"./views/questoes.js",nav:"questoes"},{re:/^\/favoritas$/,mod:"./views/questoes.js",nav:"favoritas",opcoes:{modo:"favoritas"}},{re:/^\/q\/([^/]+)$/,mod:"./views/player.js",nav:"questoes",player:!0,params:["id"]},{re:/^\/sessao\/([^/]+)$/,mod:"./views/player.js",nav:"simulados",player:!0,params:["sessaoId"]},{re:/^\/trilhas$/,mod:"./views/trilhas.js",nav:"trilhas"},{re:/^\/simulados$/,mod:"./views/simulados.js",nav:"simulados"},{re:/^\/relatorio\/([^/]+)$/,mod:"./views/relatorio.js",nav:"simulados",params:["sessaoId"]},{re:/^\/importar$/,mod:"./views/importar.js",nav:"importar"},{re:/^\/ajustes$/,mod:"./views/ajustes.js",nav:"ajustes"},{re:/^\/aulas$/,mod:"mf/aulas",nav:"aulas"},{re:/^\/caderno$/,mod:"mf/caderno",nav:"focos"},{re:/^\/medrats$/,mod:"mf/medrats",nav:"medrats"},{re:/^\/medrats\/g\/([^/]+)$/,mod:"mf/grupo",nav:"medrats",params:["id"]},{re:/^\/publica\/([^/]+)$/,mod:"mf/publica",nav:"",params:["token"],publica:!0},{re:/^\/medrats\/convite\/([^/]+)$/,mod:"mf/convite",nav:"medrats",params:["codigo"],publica:!0},{re:/^\/usuarios$/,mod:"mf/usuarios",nav:"ajustes"},{re:/^\/perfil$/,mod:"mf/perfil",nav:"ajustes"},{re:/^\/reclassificar$/,mod:"mf/reclass",nav:"ajustes"},{re:/^\/prova-nova$/,mod:"mf/provanova",nav:"importar"},{re:/^\/taxonomia$/,mod:"mf/tax",nav:"ajustes"}],nw=[{id:"inicio",href:"#/",icone:"layout-dashboard",rotulo:"In\xEDcio"},{id:"questoes",href:"#/questoes",icone:"list-checks",rotulo:"Quest\xF5es"},{id:"trilhas",href:"#/trilhas",icone:"route",rotulo:"Trilhas"},{id:"simulados",href:"#/simulados",icone:"timer",rotulo:"Simulados"},{id:"aulas",href:"#/aulas",icone:"graduation-cap",rotulo:"Aulas"},{id:"focos",href:"#/caderno",icone:"bookmark",rotulo:"Focos"},{id:"favoritas",href:"#/favoritas",icone:"heart",rotulo:"Favoritas"}],WB=null,cc=0;function t1(){let r=location.hash.replace(/^#/,"")||"/",[e,t]=r.split("?");return{caminho:decodeURI(e)||"/",query:Object.fromEntries(new URLSearchParams(t||""))}}function lc(r){location.hash=r}function YB(){let r=!!Ee.usuario;document.getElementById("shell").innerHTML=String(O`
+        </form>`)}`:O`<p class="muted text-sm">Nenhuma prova importada ainda.</p>`),jn()}catch(u){i.innerHTML=String(O`<p class="text-sm text-rose-600">${u.message}</p>`)}}i.addEventListener("change",async u=>{let l=u.target.closest("[data-selecao]");if(!l)return;try{await ge("definirSelecao",{provaId:l.dataset.selecao,selecao:l.value}),be("Sele\xE7\xE3o salva.","ok",1800)}catch(B){be(B.message,"erro")}}),i.addEventListener("click",u=>{let l=u.target.closest("[data-excluir-prova]");l&&mfExcluirProva(l.dataset.excluirProva,l.dataset.nome,a)}),i.addEventListener("submit",async u=>{u.preventDefault();let l=u.target,B=l.querySelector("button");B.disabled=!0;try{let d=await ge("renomearProva",{provaId:l.dataset.prova,instituicao:l.inst.value.trim(),ano:/^\d{4}$/.test(l.ano.value)?Number(l.ano.value):void 0});be(`Prova renomeada em ${d.questoes} ${d.questoes===1?"quest\xE3o":"quest\xF5es"}.`,"ok"),await a()}catch(d){be(d.message,"erro",6e3),B.disabled=!1}}),a(),r.querySelector("#p-tema").value=e.tema||"auto";async function o(u){try{Ee.prefs=await ge("salvarPrefs",{prefs:u}),Ys(),be("Prefer\xEAncia salva.","ok",1800)}catch(l){be(l.message,"erro")}}r.querySelector("#p-foco").addEventListener("change",u=>o({ocultarFoco:u.target.checked})),r.querySelector("#p-area").addEventListener("change",u=>o({ocultarArea:u.target.checked})),r.querySelector("#p-tema").addEventListener("change",u=>o({tema:u.target.value})),r.querySelector("#p-fonte").addEventListener("change",u=>o({fonte:u.target.value})),r.querySelector("#b-sair").addEventListener("click",()=>{Ki(),location.hash="#/login",location.reload()})}crypto.randomUUID||(crypto.randomUUID=()=>("10000000-1000-4000-8000"+-1e11).replace(/[018]/g,r=>(r^crypto.getRandomValues(new Uint8Array(1))[0]&15>>r/4).toString(16)));Jv();document.addEventListener("bq:erro-nuvem",r=>be("Falha ao salvar na nuvem: "+(r.detail&&r.detail.message||"verifique as regras do Firestore e a conex\xE3o."),"erro",8e3));var ZA={"mf/publica":mfVPublica,"mf/medrats":mfVMedRats,"mf/grupo":mfVGrupo,"mf/convite":mfVConvite,"mf/usuarios":mfVUsuarios,"mf/perfil":mfVPerfil,"mf/reclass":mfVReclass,"mf/provanova":mfVNovaProva,"mf/aulas":mfVAulas,"mf/caderno":mfVCaderno,"mf/tax":mfVTax,"./views/login.js":Pg,"./views/dashboard.js":Fg,"./views/questoes.js":Lg,"./views/player.js":Gg,"./views/trilhas.js":qg,"./views/simulados.js":Hg,"./views/relatorio.js":Ug,"./views/importar.js":$g,"./views/ajustes.js":Jg},e1=[{re:/^\/login$/,mod:"./views/login.js",publica:!0,nav:null},{re:/^\/$/,mod:"./views/dashboard.js",nav:"inicio"},{re:/^\/questoes$/,mod:"./views/questoes.js",nav:"questoes"},{re:/^\/favoritas$/,mod:"./views/questoes.js",nav:"favoritas",opcoes:{modo:"favoritas"}},{re:/^\/q\/([^/]+)$/,mod:"./views/player.js",nav:"questoes",player:!0,params:["id"]},{re:/^\/sessao\/([^/]+)$/,mod:"./views/player.js",nav:"simulados",player:!0,params:["sessaoId"]},{re:/^\/trilhas$/,mod:"./views/trilhas.js",nav:"trilhas"},{re:/^\/simulados$/,mod:"./views/simulados.js",nav:"simulados"},{re:/^\/relatorio\/([^/]+)$/,mod:"./views/relatorio.js",nav:"simulados",params:["sessaoId"]},{re:/^\/importar$/,mod:"./views/importar.js",nav:"importar"},{re:/^\/ajustes$/,mod:"./views/ajustes.js",nav:"ajustes"},{re:/^\/aulas$/,mod:"mf/aulas",nav:"aulas"},{re:/^\/caderno$/,mod:"mf/caderno",nav:"focos"},{re:/^\/medrats$/,mod:"mf/medrats",nav:"medrats"},{re:/^\/medrats\/g\/([^/]+)$/,mod:"mf/grupo",nav:"medrats",params:["id"]},{re:/^\/publica\/([^/]+)(?:\/[^/]*)?$/,mod:"mf/publica",nav:"",params:["token"],publica:!0,player:!0},{re:/^\/medrats\/convite\/([^/]+)$/,mod:"mf/convite",nav:"medrats",params:["codigo"],publica:!0},{re:/^\/usuarios$/,mod:"mf/usuarios",nav:"ajustes"},{re:/^\/perfil$/,mod:"mf/perfil",nav:"ajustes"},{re:/^\/reclassificar$/,mod:"mf/reclass",nav:"ajustes"},{re:/^\/prova-nova$/,mod:"mf/provanova",nav:"importar"},{re:/^\/taxonomia$/,mod:"mf/tax",nav:"ajustes"}],nw=[{id:"inicio",href:"#/",icone:"layout-dashboard",rotulo:"In\xEDcio"},{id:"questoes",href:"#/questoes",icone:"list-checks",rotulo:"Quest\xF5es"},{id:"trilhas",href:"#/trilhas",icone:"route",rotulo:"Trilhas"},{id:"simulados",href:"#/simulados",icone:"timer",rotulo:"Simulados"},{id:"aulas",href:"#/aulas",icone:"graduation-cap",rotulo:"Aulas"},{id:"focos",href:"#/caderno",icone:"bookmark",rotulo:"Focos"},{id:"favoritas",href:"#/favoritas",icone:"heart",rotulo:"Favoritas"}],WB=null,cc=0;function t1(){let r=location.hash.replace(/^#/,"")||"/",[e,t]=r.split("?");return{caminho:decodeURI(e)||"/",query:Object.fromEntries(new URLSearchParams(t||""))}}function lc(r){location.hash=r}function YB(){let r=!!Ee.usuario;document.getElementById("shell").innerHTML=String(O`
   <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
     <div class="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">
       <a href="#/" class="flex shrink-0 items-center gap-2 font-semibold tracking-tight"><img src="logo-peixe.png" alt="" width="28" height="28" class="h-7 w-7 dark:invert"><span>MedFisher</span></a>
