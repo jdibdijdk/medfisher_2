@@ -150,7 +150,7 @@ var ABAS = {
   Respostas: { cols: ['usuario', 'questao_id', 'alternativa_marcada', 'correta', 'tempo_seg', 'contexto', 'contexto_id', 'data_hora'], num: ['correta', 'tempo_seg'] },
   Favoritas: { cols: ['usuario', 'questao_id', 'data_hora'], num: [] },
   Anotacoes: { cols: ['usuario', 'questao_id', 'texto', 'revisar'], num: ['revisar'] },
-  Trilhas:   { cols: ['id', 'usuario', 'nome', 'filtro_json', 'qtd', 'ordem', 'criada_em'], num: ['qtd'] },
+  Trilhas:   { cols: ['id', 'usuario', 'nome', 'filtro_json', 'qtd', 'ordem', 'criada_em', 'origem_json'], num: ['qtd'] },
   Sessoes:   { cols: ['id', 'usuario', 'tipo', 'config_json', 'questoes_ids_json', 'inicio', 'fim', 'resultado_json'], num: [] },
   Reportes:  { cols: ['usuario', 'questao_id', 'texto', 'data_hora'], num: [] },
   Config:    { cols: ['chave', 'valor'], num: [] },
@@ -325,6 +325,7 @@ var ACOES = {
   compartilhar: compartilhar_,
   compartilhamentoDe: compartilhamentoDe_,
   publico: publico_,
+  salvarTrilhaPublica: salvarTrilhaPublica_,
   revelarPublico: revelarPublico_,
   listarTrilhas: listarTrilhas_,
   excluirTrilha: excluirTrilha_,
@@ -973,7 +974,28 @@ function publico_(u, p) {
   var tok = str_(p.token), r = compartilhadosSalvos_().filter(function (x) { return x.token === tok; })[0];
   if (!r) throw erro_('Este link não existe ou foi desativado.');
   var qs = questoes_(r.ids).filter(function (q) { return q && !q.anulada; });
-  return { tipo: r.tipo, nome: r.nome || 'Questão', questoes: qs.map(visaoPublica_) };
+  return { tipo: r.tipo, nome: r.nome || 'Questão', criador: nomeUsuario_(r.usuario), criadorId: r.usuario, questoes: qs.map(visaoPublica_) };
+}
+
+/** Nome que a pessoa usa no site (ou o login). */
+function nomeUsuario_(id) {
+  var pf = perfil_(id);
+  return pf.nome || pf.login || id;
+}
+
+/** Quem abriu o link de uma trilha leva uma cópia para a própria conta; ela fica marcada com quem a criou. */
+function salvarTrilhaPublica_(u, p) {
+  var tok = str_(p.token), r = compartilhadosSalvos_().filter(function (x) { return x.token === tok; })[0];
+  if (!r || r.tipo !== 'trilha') throw erro_('Este link não existe ou foi desativado.');
+  if (r.usuario === u) throw erro_('Esta trilha já é sua.');
+  var existente = lerTudo_('Trilhas').filter(function (row) { return String(row[1]) === u && ((jsonOr_(row[7], null) || {}).token === tok); })[0];
+  if (existente) return { id: String(existente[0]), jaExistia: true, nome: String(existente[2]) };
+  var map = idMap_(), ids = (r.ids || []).filter(function (id) { return map[id] !== undefined; });
+  if (!ids.length) throw erro_('Esta trilha não tem questões.');
+  var nome = str_(r.nome).slice(0, 80) || 'Trilha', id = novoId_('T'), criada = agora_();
+  var origem = { usuario: r.usuario, nome: nomeUsuario_(r.usuario), token: tok };
+  comLock_(function () { anexar_(sh_('Trilhas'), [[id, u, nome, JSON.stringify({ ids: ids }), 0, 'lista', criada, JSON.stringify(origem)]]); });
+  return { id: id, nome: nome, total: ids.length, origem: origem };
 }
 
 /** Confere uma resposta de quem abriu o link e devolve gabarito, comentário e resolução da questão. */
@@ -995,7 +1017,7 @@ function revelarPublico_(u, p) {
 }
 
 function trilhaDeLinha_(r) {
-  return { id: String(r[0]), nome: String(r[2]), filtro: jsonOr_(r[3], {}), qtd: Number(r[4]) || 0, ordem: String(r[5]), criadaEm: String(r[6]) };
+  return { id: String(r[0]), nome: String(r[2]), filtro: jsonOr_(r[3], {}), qtd: Number(r[4]) || 0, ordem: String(r[5]), criadaEm: String(r[6]), origem: jsonOr_(r[7], null) || null };
 }
 
 function criarTrilha_(u, p) {
@@ -4749,7 +4771,7 @@ async function mfCompartilharTrilha(trilhaId, nome) {
   const mensagem = (u, n) => `Resolva a trilha “${nome}”${n ? " (" + Gt(n, "questão", "questões") + ")" : ""} no MedFisher, uma questão de cada vez:\n${u}`;
   let total = st.total || 0;
   pn({ titulo: `Compartilhar: ${nome}`, largo: !0, confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3">
-    <p class="text-sm">Quem tiver o link resolve as questões desta trilha <strong>uma a uma</strong>, como na resolução normal, sem precisar de login. O nome da trilha aparece no link. As questões são as de agora: se você mudar a trilha, ative o link de novo.</p>
+    <p class="text-sm">Quem tiver o link resolve as questões desta trilha <strong>uma a uma</strong>, como na resolução normal, sem precisar de login. O nome da trilha aparece no link, e quem tiver conta pode <strong>salvar a trilha na própria conta</strong>: ela vira uma trilha da pessoa, marcada como “Criada por” você. As questões são as de agora: se você mudar a trilha, ative o link de novo.</p>
     ${mfSwitch("tr-pub", "globe", "Link público da trilha", "Ative para criar um link. Desative para que ele deixe de funcionar.", st.ativo, false)}
     <div id="tr-link" class="${st.ativo ? "" : "hidden"} space-y-2"><input id="tr-url" readonly class="input text-xs" value="${link(st.token)}"><div class="flex flex-wrap gap-2"><button type="button" class="btn btn-outline btn-sm" id="tr-copiar"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar link</button><button type="button" class="btn btn-outline btn-sm" id="tr-msg"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar mensagem com o nome</button><button type="button" class="btn btn-primary btn-sm" id="tr-enviar"><i data-lucide="send" class="h-4 w-4" aria-hidden="true"></i>Enviar</button><a class="btn btn-ghost btn-sm" id="tr-abrir" href="${link(st.token)}" target="_blank" rel="noopener"><i data-lucide="external-link" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div></div>` });
   const dlg = mfDialogoTopo();
@@ -4794,7 +4816,8 @@ var mfVPublica = { render: async function (r, { params }) {
   window.addEventListener("hashchange", function volta() { if (!/^#\/publica\//.test(location.hash)) { document.title = tituloAntes; window.removeEventListener("hashchange", volta); } });
   const qs = d.questoes, N = qs.length, guardaUsuario = !!(Ee.usuario && mfManterProgresso()), chave = guardaUsuario ? `bq_pub_${Ee.usuario}_${params.token}` : "bq_pub_" + params.token;
   const armazem = guardaUsuario ? localStorage : sessionStorage;
-  let i = 0, sel = "", resp = {}, fim = false, enviando = false, guia = false;
+  let i = 0, sel = "", resp = {}, fim = false, enviando = false, guia = false, salva = false;
+  if (Ee.usuario && d.tipo === "trilha" && Ee.usuario !== d.criadorId) { try { salva = (await ge("listarTrilhas")).some(t => t.origem && t.origem.token === params.token); } catch {} }
   try { const j = JSON.parse(armazem.getItem(chave) || "null"); if (j && j.n === N) { i = Math.min(j.i || 0, Math.max(0, N - 1)); resp = j.resp || {}; fim = !!j.fim; } } catch {}
   const salvar = () => {
     try { armazem.setItem(chave, JSON.stringify({ n: N, i, resp, fim })); } catch {}
@@ -4809,8 +4832,17 @@ var mfVPublica = { render: async function (r, { params }) {
   const feitas = () => qs.filter(q => resp[q.id]).length;
   const corBolha = q => { const a = resp[q.id]; if (!a) return "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"; if (a.res.anulada || a.res.correta === null) return "bg-slate-400 text-white"; return a.res.correta ? "bg-teal-500 text-white" : "bg-red-600 text-white"; };
   const mapa = () => O`<div class="flex flex-wrap gap-1.5" role="group" aria-label="Guia de questões">${qs.map((q, k) => O`<button type="button" data-pub-ir="${k}" class="h-8 w-8 rounded-full text-xs font-semibold ${corBolha(q)} ${k === i && !fim ? "ring-2 ring-brand ring-offset-2 dark:ring-offset-slate-900" : ""}" aria-label="Questão ${k + 1}" ${k === i && !fim ? ot('aria-current="true"') : ""}>${k + 1}</button>`)}</div>`;
-  const cabecalho = O`<div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
-    <div><h1 class="h1">${d.nome}</h1></div>`;
+  /** Levar a trilha para a própria conta: vira uma trilha da pessoa, marcada com quem a criou. */
+  const botaoSalvar = () => {
+    if (d.tipo !== "trilha") return "";
+    if (Ee.usuario && Ee.usuario === d.criadorId) return O`<span class="chip" style="--bg:#E8EDF5;--fg:#1E3A6B"><i data-lucide="user" aria-hidden="true"></i>Esta trilha é sua</span>`;
+    if (salva) return O`<a class="btn btn-outline btn-sm" href="#/trilhas"><i data-lucide="circle-check" class="h-4 w-4" aria-hidden="true"></i>Está na sua conta · ver em Trilhas</a>`;
+    if (!Ee.usuario) return O`<button type="button" class="btn btn-primary btn-sm" data-pub-entrar><i data-lucide="user" class="h-4 w-4" aria-hidden="true"></i>Entrar para salvar na minha conta</button>`;
+    return O`<button type="button" class="btn btn-primary btn-sm" data-pub-salvar><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Salvar na minha conta</button>`;
+  };
+  const cabecalho = () => O`<div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
+    <div><h1 class="h1">${d.nome}</h1>${d.tipo === "trilha" && d.criador ? O`<p class="muted mt-1 inline-flex items-center gap-1.5 text-sm"><i data-lucide="user" class="h-4 w-4" aria-hidden="true"></i>Criada por <strong>${d.criador}</strong></p>` : ""}</div>
+    ${botaoSalvar() ? O`<div>${botaoSalvar()}</div>` : ""}`;
   const alternativa = (q, a, ans) => {
     const objRes = ans && ans.res, certa = objRes && objRes.gabarito === a.letra && !objRes.anulada, errada = objRes && ans.alt === a.letra && !certa && !objRes.anulada;
     const marcada = !ans && sel === a.letra;
@@ -4857,7 +4889,7 @@ var mfVPublica = { render: async function (r, { params }) {
       <div class="text-left"><p class="h2 mb-2">Suas respostas</p>${mapa()}</div></section>`;
   }
   function desenhar() {
-    r.innerHTML = String(O`<div class="mx-auto mt-6 max-w-2xl space-y-4 px-1 pb-28">${cabecalho}
+    r.innerHTML = String(O`<div class="mx-auto mt-6 max-w-2xl space-y-4 px-1 pb-28">${cabecalho()}
       ${N ? (fim ? resumo() : O`<div class="flex flex-wrap items-center justify-between gap-2"><div><p class="text-sm font-semibold" aria-live="polite">Questão ${i + 1} de ${N}</p><p class="muted text-xs">${feitas()} respondida${feitas() === 1 ? "" : "s"}</p></div>
         ${N > 1 ? O`<button type="button" class="btn btn-outline btn-sm" data-pub-guia aria-expanded="${guia ? "true" : "false"}" aria-controls="pub-guia"><i data-lucide="layout-grid" class="h-4 w-4" aria-hidden="true"></i>Guia de questões</button>` : ""}</div>
       ${N > 1 && guia ? O`<div id="pub-guia" class="card">${mapa()}</div>` : ""}${tela()}`) : $n("file-question", "Sem questões", "Esta trilha não tem questões no momento.")}</div>`);
@@ -4883,6 +4915,10 @@ var mfVPublica = { render: async function (r, { params }) {
     if (t.closest("[data-pub-prox]")) return proxima();
     if (t.closest("[data-pub-ant]")) return ir(i - 1);
     if (t.closest("[data-pub-guia]")) { guia = !guia; return redesenhar(); }
+    if (t.closest("[data-pub-entrar]")) { mfGuardarDestino(); location.hash = "#/login"; return; }
+    if (t.closest("[data-pub-salvar]")) {
+      return ge("salvarTrilhaPublica", { token: params.token }).then(res => { salva = true; be(res.jaExistia ? "Esta trilha já estava na sua conta." : "Trilha salva na sua conta, em Trilhas.", "ok", 3500); redesenhar(); }).catch(x => be(x.message, "erro", 4000));
+    }
     const b = t.closest("[data-pub-ir]"); if (b) { guia = false; window.scrollTo(0, 0); return ir(Number(b.dataset.pubIr)); }
     if (t.closest("[data-pub-refazer]")) { resp = {}; sel = ""; i = 0; fim = false; desenhar(); window.scrollTo(0, 0); }
   });
@@ -6759,14 +6795,16 @@ function mfBotoesIniciarTrilha(s){
 }
 /** Trilhas abertas por link público (neste aparelho), com o avanço de cada uma. */
 function mfTrilhasLinkLer(){try{let j=JSON.parse(localStorage.getItem("bq_publista_"+Ee.usuario)||"[]");return Array.isArray(j)?j:[]}catch{return[]}}
-function mfSecaoTrilhasLink(){
+/** Selo das trilhas que vieram de outra pessoa. */
+function mfSeloCriadaPor(o){return O`<span class="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300" title="Trilha criada por ${o.nome}" data-criada-por><i data-lucide="user" class="h-3 w-3" aria-hidden="true"></i>Criada por ${o.nome}</span>`}
+function mfSecaoTrilhasLink(minhas){
   if(!mfManterProgresso())return"";
-  let l=mfTrilhasLinkLer().sort((a,b)=>b.ts-a.ts);
+  let l=mfTrilhasLinkLer().filter(x=>!(minhas||[]).some(m=>m.origem&&m.origem.token===x.token)).sort((a,b)=>b.ts-a.ts);
   if(!l.length)return"";
   return O`<section class="mt-8" aria-label="Trilhas abertas por link"><h2 class="h2 mb-3">Trilhas que abri por link</h2><ul class="grid gap-3 md:grid-cols-2">${l.map(t=>O`<li class="card flex flex-col gap-3" data-trilha-link="${t.token}"><h3 class="font-semibold">${t.nome}</h3>
     <div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs"><span class="font-semibold">${t.fim?"Concluída":`${t.feitas} de ${t.n} respondidas`}</span></div>${mfBarraProgresso(t.feitas,t.n)}</div>
     <div class="mt-auto"><a class="btn btn-primary btn-sm" href="#/publica/${t.token}/${mfSlug(t.nome)}"><i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i>${t.fim?"Ver de novo":"Continuar"}</a></div></li>`)}</ul></section>`;
-}function GA(r){let e=[];(r.area||[]).forEach(n=>e.push(Vt(n)));let t=[];return r.subarea&&r.subarea.length&&t.push(r.subarea.join(", ")),r.foco&&r.foco.length&&t.push(r.foco.join(", ")),r.selecao&&r.selecao.length&&t.push(r.selecao.join(", ")),r.provaId&&r.provaId.length&&t.push("prova "+r.provaId.join(", ")),r.ano&&r.ano.length&&t.push("ano "+r.ano.join(", ")),r.status&&r.status.length&&t.push(r.status.map(n=>({nao_respondidas:"n\xE3o respondidas",erradas:"erradas",certas:"certas",favoritas:"favoritas",revisar:"revisar"})[n]||n).join(" + ")),O`${e}${t.length?O`<span class="muted text-xs">${t.join(" \xB7 ")}</span>`:e.length?"":O`<span class="muted text-xs">Todas as questões</span>`}`}async function qA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarTrilhas"),ge("listarSessoes",{tipo:"trilha",limite:15})]);r.innerHTML=String(O`
+}function GA(r){let e=[];(r.area||[]).forEach(n=>e.push(Vt(n)));let t=[];return r.ids&&r.ids.length&&t.push(`${r.ids.length} quest\xF5es escolhidas na trilha original`),r.subarea&&r.subarea.length&&t.push(r.subarea.join(", ")),r.foco&&r.foco.length&&t.push(r.foco.join(", ")),r.selecao&&r.selecao.length&&t.push(r.selecao.join(", ")),r.provaId&&r.provaId.length&&t.push("prova "+r.provaId.join(", ")),r.ano&&r.ano.length&&t.push("ano "+r.ano.join(", ")),r.status&&r.status.length&&t.push(r.status.map(n=>({nao_respondidas:"n\xE3o respondidas",erradas:"erradas",certas:"certas",favoritas:"favoritas",revisar:"revisar"})[n]||n).join(" + ")),O`${e}${t.length?O`<span class="muted text-xs">${t.join(" \xB7 ")}</span>`:e.length?"":O`<span class="muted text-xs">Todas as questões</span>`}`}async function qA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarTrilhas"),ge("listarSessoes",{tipo:"trilha",limite:15})]);r.innerHTML=String(O`
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div><h1 class="h1">Trilhas</h1></div>
     <a href="#/questoes" class="btn btn-outline btn-sm"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Nova trilha a partir de filtros</a>
@@ -6775,15 +6813,15 @@ function mfSecaoTrilhasLink(){
   <section class="mt-5" aria-label="Minhas trilhas">
     ${t.length?O`<ul class="grid gap-3 md:grid-cols-2">${t.map(s=>O`
       <li class="card flex flex-col gap-3">
-        <div class="flex items-start justify-between gap-2"><h2 class="font-semibold">${s.nome}</h2>
+        <div class="flex items-start justify-between gap-2"><div class="min-w-0"><h2 class="font-semibold">${s.nome}</h2>${s.origem?mfSeloCriadaPor(s.origem):""}</div>
           <span class="-mr-2 -mt-1 flex shrink-0 items-center"><button type="button" class="btn btn-ghost btn-sm px-2" data-renomear="${s.id}" aria-label="Renomear trilha ${s.nome}" title="Renomear"><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i></button><button type="button" class="btn btn-ghost btn-sm px-2" data-excluir="${s.id}" aria-label="Excluir trilha ${s.nome}" title="Excluir"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button></span></div>
         <div class="flex flex-wrap items-center gap-2">${GA(s.filtro)}</div>
-        <p class="muted text-xs">${Gt(s.total,"quest\xE3o dispon\xEDvel","quest\xF5es dispon\xEDveis")} · ${s.qtd?"sorteia "+s.qtd:"todas"} · ordem ${s.ordem==="prova"?"por prova":"aleat\xF3ria"}</p>${mfManterProgresso()&&s.progresso?mfProgressoTrilha(s.progresso):""}
+        <p class="muted text-xs">${Gt(s.total,"quest\xE3o dispon\xEDvel","quest\xF5es dispon\xEDveis")} · ${s.qtd?"sorteia "+s.qtd:"todas"} · ordem ${s.ordem==="prova"?"por prova":s.ordem==="lista"?"da trilha original":"aleat\xF3ria"}</p>${mfManterProgresso()&&s.progresso?mfProgressoTrilha(s.progresso):""}
         <div class="mt-auto flex flex-wrap items-center gap-2">${mfBotoesIniciarTrilha(s)}<button type="button" class="btn btn-outline btn-sm" data-imprimir="${s.id}" ${s.total?"":O`disabled`}><i data-lucide="printer" class="h-4 w-4" aria-hidden="true"></i>Imprimir</button><button type="button" class="btn btn-outline btn-sm" data-compartilhar-trilha="${s.id}" data-nome-trilha="${s.nome}" ${s.total?"":O`disabled`}><i data-lucide="send" class="h-4 w-4" aria-hidden="true"></i>Compartilhar</button></div>
       </li>`)}</ul>`:$n("route","Nenhuma trilha ainda","",O`<a href="#/questoes" class="btn btn-primary mt-5">Ir para Questões</a>`)}
   </section>
 
-  ${mfSecaoTrilhasLink()}
+  ${mfSecaoTrilhasLink(t)}
   ${n.sessoes.length?O`<section class="card mt-8" aria-labelledby="t-hist"><h2 id="t-hist" class="h2 mb-3">Histórico de trilhas</h2>
     <ul class="divide-y divide-slate-100 dark:divide-slate-800">${n.sessoes.map(s=>O`
       <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
