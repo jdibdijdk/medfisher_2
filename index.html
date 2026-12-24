@@ -3646,7 +3646,7 @@ function temaImportar_(u, p) {
   try {   // tema sem focos no JSON: herda os da disciplina escolhida
     var tj = doc.tema, dfp = discFocos_(), did = str_(p.disciplinaId);
     if (!did) { var dn = tTxt_(p.disciplinaNome || doc.disciplina, 80).toLowerCase(), dd = lerTudo_('Disciplinas').filter(function (x) { return String(x[1]).toLowerCase() === dn; })[0]; if (dd) did = String(dd[0]); }
-    if (tj && typeof tj === 'object' && (!Array.isArray(tj.focos) || !tj.focos.length) && did && dfp[did] && dfp[did].length) tj.focos = dfp[did];
+    if (tj && typeof tj === 'object' && (!Array.isArray(tj.focos) || !tj.focos.length) && did && dfp[did]) { var comFoco = dfp[did].filter(function (f) { return f.foco; }); if (comFoco.length) tj.focos = comFoco; }
   } catch (e) { /* segue sem herdar */ }
   var tema = temaNormalizar_(doc, rel), subst = str_(p.substituirId);
   var discId = str_(p.disciplinaId), discNome = tTxt_(p.disciplinaNome || doc.disciplina, 80);
@@ -3800,11 +3800,17 @@ function discFocos_() {
   for (var i = 0; i < d.length; i++) if (String(d[i][0]) === 'discFocos') return jsonOr_(d[i][1], {}) || {};
   return {};
 }
-function focosValidos_(lista) {
+/** livre = true: aceita também só Área ou Área › Subárea (sem foco). */
+function focosValidos_(lista, livre) {
   var out = [], vistos = {};
   (Array.isArray(lista) ? lista : []).slice(0, 20).forEach(function (f) {
     f = f || {};
-    var a = tTxt_(f.area), s = tTxt_(f.subarea), fo = tTxt_(f.foco), e = erroTaxAula_(a, s, fo);
+    var a = tTxt_(f.area), s = tTxt_(f.subarea), fo = tTxt_(f.foco), e;
+    if (livre && !fo) {
+      var ar = tax_().areas.filter(function (x) { return x.nome === a; })[0];
+      if (!ar) e = 'Área inválida: "' + a + '"';
+      else if (s && !ar.subareas.some(function (x) { return x.nome === s; })) e = 'Subárea "' + s + '" não existe em "' + a + '"';
+    } else e = erroTaxAula_(a, s, fo);
     if (e) throw erro_(e);
     var k = a + '|' + s + '|' + fo; if (!vistos[k]) { vistos[k] = 1; out.push({ area: a, subarea: s, foco: fo }); }
   });
@@ -3834,7 +3840,7 @@ function temaDefinirFocos_(u, p) {
 /** Liga uma disciplina a focos: servem de padrão para os temas novos dela e aparecem na página da disciplina. */
 function disciplinaDefinirFocos_(u, p) {
   exigirPoder_(u, 'temas');
-  var id = str_(p.id), focos = focosValidos_(p.focos);
+  var id = str_(p.id), focos = focosValidos_(p.focos, true);
   if (!lerTudo_('Disciplinas').some(function (x) { return String(x[0]) === id; })) throw erro_('Disciplina não encontrada.');
   return comLock_(function () {
     var m = discFocos_(); if (focos.length) m[id] = focos; else delete m[id];
@@ -6262,7 +6268,7 @@ function mfTI(t) { return mfNegItal(Qi(t)); }
 function mfTPar(t) { return String(t || "").split(/\n{2,}/).map(x => mfTI(x.trim()).replace(/\n/g, "<br>")).filter(Boolean); }
 function mfTSeg(s) { s = Math.max(0, Number(s) || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function mfTData(ms) { const d = new Date(ms); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
-function mfTFoco(f) { return [f.area, f.subarea, f.foco].join(" › "); }
+function mfTFoco(f) { return [f.area, f.subarea, f.foco].filter(Boolean).join(" › "); }
 // Imagens dos temas ficam no Drive (pasta do Apps Script de fotos) e são lidas direto de lá; não passam pelo banco (Firestore).
 // 1) miniatura pública do Drive; 2) se falhar (pasta não pública etc.), o Apps Script lê o arquivo como dono e devolve os bytes.
 function mfTImgSrc(id, tam = 1600) { return mfFotoUrl(id, tam); }
@@ -6372,9 +6378,12 @@ function mfTDesmarcar(raiz, id) { raiz.querySelectorAll(`mark[data-g="${id}"]`).
 var mfTemaLimpar = () => {};
 
 /** Janela "Ligar a um foco": escolhe Área › Subárea › Foco (ou cria na hora) e devolve {area, subarea, foco}. */
-async function mfEscolherFoco(titulo) {
+async function mfEscolherFoco(titulo, livre) {
   let esc = null;
-  await mfModalTax({ titulo, corpo: mfCamposTax({}), confirmar: "Ligar", onSubmit: async st => { st = await mfResolverFoco(st); esc = { area: st.area, subarea: st.subarea, foco: st.foco }; } }, {});
+  const nivel = livre ? O`<div class="mb-3"><label class="label" for="t-nivel">Ligar a</label><select id="t-nivel" name="nivel" class="input"><option value="foco">Um foco</option><option value="subarea">A subárea inteira</option><option value="area">A área inteira</option></select><p class="muted mt-1 text-xs">Subárea ou área: vale para todos os focos dentro dela.</p></div>` : "";
+  await mfModalTax({ titulo, corpo: O`${nivel}${mfCamposTax({})}`, confirmar: "Ligar", onSubmit: async st => {
+    if (livre && st.nivel && st.nivel !== "foco") { if (st.subarea === "__nova__") throw new Error("Escolha uma subárea que já existe."); esc = { area: st.area, subarea: st.nivel === "subarea" ? st.subarea : "", foco: "" }; return; }
+    st = await mfResolverFoco(st); esc = { area: st.area, subarea: st.subarea, foco: st.foco }; } }, {});
   return esc;
 }
 const mfChipFoco = (f, i, editar) => O`<span class="tm-chip-f">${mfTFoco(f)}${editar ? O`<button type="button" class="tm-chip-x" data-foco-rem="${i}" title="Desligar este foco" aria-label="Desligar o foco ${f.foco}">×</button>` : ""}</span>`;
@@ -6778,7 +6787,7 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
           : O`<div class="mt-6">${$n("layout-grid", "Nenhuma disciplina ainda", d.podeEditar ? "Adicione o primeiro tema por JSON ou ZIP e a disciplina é criada junto." : "Quando um editor adicionar temas, eles aparecem aqui.", d.podeEditar ? O`<a href="#/tema-importar" class="btn btn-primary mt-5">Adicionar tema</a>` : "")}</div>`}`);
     } else {
       r.innerHTML = String(O`<nav class="tm-crumb" aria-label="Você está em"><a href="#/disciplinas">Disciplinas</a></nav>
-        <div class="tm-topo"><div><h1 class="h1">${disc.nome}</h1><p class="muted mt-1 text-sm">Temas numerados, na ordem de estudo.</p><div class="tm-meta mt-2">${(disc.focos || []).map((f, i) => O`<a class="tm-chip-f" href="#/questoes?arv=${encodeURIComponent([f.area, f.subarea, f.foco].join(" \u203A "))}" title="Treinar este foco">${mfTFoco(f)}</a>${d.podeEditar ? O`<button type="button" class="tm-chip-x" data-dfoco-rem="${i}" title="Desligar este foco da disciplina" aria-label="Desligar o foco ${f.foco}">×</button>` : ""}`)}${d.podeEditar ? O`<button type="button" class="tm-lk tm-chip-add" data-dfoco-add title="Ligar esta disciplina a um foco"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Foco</button>` : ""}</div></div>${d.podeEditar ? O`<div class="tm-tools"><a class="tm-lk" href="#/tema-importar?d=${encodeURIComponent(disc.id)}"><i data-lucide="upload" class="h-4 w-4" aria-hidden="true"></i>Adicionar tema (JSON ou ZIP)</a><button type="button" class="tm-lk" data-ren-disc><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i>Renomear</button><button type="button" class="tm-lk tm-lk-perigo" data-exc-disc><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir</button></div>` : ""}</div>
+        <div class="tm-topo"><div><h1 class="h1">${disc.nome}</h1><p class="muted mt-1 text-sm">Temas numerados, na ordem de estudo.</p><div class="tm-meta mt-2">${(disc.focos || []).map((f, i) => O`<a class="tm-chip-f" href="#/questoes?arv=${encodeURIComponent([f.area, f.subarea, f.foco].filter(Boolean).join(" \u203A "))}" title="Treinar com as questões deste item">${mfTFoco(f)}</a>${d.podeEditar ? O`<button type="button" class="tm-chip-x" data-dfoco-rem="${i}" title="Desligar este foco da disciplina" aria-label="Desligar o foco ${f.foco}">×</button>` : ""}`)}${d.podeEditar ? O`<button type="button" class="tm-lk tm-chip-add" data-dfoco-add title="Ligar esta disciplina a um foco"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Foco</button>` : ""}</div></div>${d.podeEditar ? O`<div class="tm-tools"><a class="tm-lk" href="#/tema-importar?d=${encodeURIComponent(disc.id)}"><i data-lucide="upload" class="h-4 w-4" aria-hidden="true"></i>Adicionar tema (JSON ou ZIP)</a><button type="button" class="tm-lk" data-ren-disc><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i>Renomear</button><button type="button" class="tm-lk tm-lk-perigo" data-exc-disc><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir</button></div>` : ""}</div>
         ${disc.temas.length ? O`<div class="tm-rows">${disc.temas.map(t => O`<a class="tm-row tm-row-tema" href="#/tema/${encodeURIComponent(t.id)}"><span class="tm-row-n">${dois(t.numero)}</span><span class="tm-row-t"><b>${t.titulo}</b><span class="tm-mudo">${t.focos[0] ? mfTFoco(t.focos[0]) + " · " : ""}${Gt(t.nSecoes, "subtema", "subtemas")}${t.nRefs ? " · " + Gt(t.nRefs, "referência", "referências") : ""}</span></span><span class="tm-row-p"><span class="tm-mudo">${t.lidos} de ${t.nSecoes} lidos${t.respondidas ? " · questões " + Math.round(t.acertos / t.respondidas * 100) + "%" : ""}</span><span class="tm-barra"><i style="width:${t.nSecoes ? t.lidos / t.nSecoes * 100 : 0}%"></i></span>${t.revisoes ? O`<span class="tm-rev">${Gt(t.revisoes, "revisão", "revisões")}</span>` : ""}</span></a>`)}</div>`
           : O`<div class="mt-6">${$n("file-text", "Esta disciplina ainda não tem temas", "")}</div>`}`);
     }
@@ -6795,7 +6804,7 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
         try {
           const novos = (disc.focos || []).slice();
           if (dfa.dataset.dfocoRem !== undefined) novos.splice(Number(dfa.dataset.dfocoRem), 1);
-          else { const f = await mfEscolherFoco("Ligar a disciplina a um foco"); if (!f) return; novos.push(f); }
+          else { const f = await mfEscolherFoco("Ligar a disciplina a um foco, subárea ou área", true); if (!f) return; novos.push(f); }
           await ge("disciplinaDefinirFocos", { id: disc.id, focos: novos }); be("Focos da disciplina atualizados.", "ok", 2500);
           d = await ge("temaListar"); desenhar();
         } catch (x) { be(x.message, "erro", 5000); }
