@@ -5802,19 +5802,25 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       <p class="tm-fim-t">Questões deste tema <span class="tm-mudo">· ${finais.length ? `${ac} de ${resp.length} certas entre as ${resp.length} que você já respondeu` : "nenhuma ainda"}</span></p>
       ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões em sequência${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>` : `<p class="tm-mudo">Nenhuma questão do MedFisher está ligada a este tema ou aos focos dele ainda.</p>`}`;
   }
-  // As questões do fim ficam abertas aqui mesmo, para responder direto (montadas uma vez; responder não recarrega a lista).
+  // As questões do fim ficam abertas aqui mesmo, uma de cada vez: aparece a primeira, responde, vem a próxima (e dá para voltar).
   const finaisOrdem = finais.slice().sort((a, b) => (a.secaoId ? 0 : 1) - (b.secaoId ? 0 : 1));
-  let finaisMostradas = 0;
-  function montarFinaisQ() { acrescentarFinais(r.querySelector("#tm-fim-q"), Math.min(finaisOrdem.length, 30)); }
-  function acrescentarFinais(caixa, ate) {
-    caixa.querySelector("[data-todas]")?.remove();
-    const novos = finaisOrdem.slice(finaisMostradas, ate); finaisMostradas = ate;
-    caixa.insertAdjacentHTML("beforeend", novos.map(q => `<div class="tm-q" data-q="${Qi(q.id)}"><p class="tm-mudo">Carregando questão…</p></div>`).join("") + (finaisOrdem.length > ate ? `<button type="button" class="tm-lk" data-todas>Mostrar as ${finaisOrdem.length - ate} questões restantes</button>` : ""));
-    const els = [...caixa.querySelectorAll(".tm-q[data-q]:not([data-ok])")];
-    if (!els.length) return;
-    if (!("IntersectionObserver" in window)) return carregarQuestoes(els);
-    const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); carregarQuestoes(els); } }, { rootMargin: "600px 0px" });
-    io.observe(els[0]);
+  let fqAtual = 0;
+  function fqEls() { return [...r.querySelectorAll("#tm-fim-q .tm-q[data-q]")]; }
+  function fqRespondida(el) { const c = el && el.querySelector(".tm-q-r"); return !!(c && c.textContent.trim()); }
+  function pintarFq() {
+    const els = fqEls(), n = els.length; if (!n) return;
+    fqAtual = Math.max(0, Math.min(n - 1, fqAtual));
+    els.forEach((el, i) => { el.hidden = i !== fqAtual; });
+    const el = els[fqAtual], feita = fqRespondida(el);
+    const nav = r.querySelector("#tm-fq-nav");
+    nav.innerHTML = `<span class="tm-mudo">Questão ${fqAtual + 1} de ${n}</span><span style="display:flex;gap:.5rem"><button type="button" class="btn btn-outline btn-sm" data-fq="ant" ${fqAtual === 0 ? "disabled" : ""}>Anterior</button><button type="button" class="btn ${feita ? "btn-primary" : "btn-outline"} btn-sm" data-fq="prox" ${fqAtual === n - 1 ? "disabled" : ""}>${feita ? "Próxima questão" : "Pular"}</button></span>`;
+    carregarQuestoes(els.slice(fqAtual, fqAtual + 8));   // a atual e as próximas
+  }
+  function montarFinaisQ() {
+    const caixa = r.querySelector("#tm-fim-q"); if (!caixa || !finaisOrdem.length) return;
+    caixa.innerHTML = `<div id="tm-fq-nav" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0 .25rem"></div>` + finaisOrdem.map(q => `<div class="tm-q" data-q="${Qi(q.id)}" hidden><p class="tm-mudo">Carregando questão…</p></div>`).join("");
+    const prim = finaisOrdem.findIndex(q => q.c === null); fqAtual = prim < 0 ? 0 : prim;   // começa na primeira ainda não feita
+    pintarFq();
   }
   pintarFim(); montarFinaisQ();
 
@@ -5955,7 +5961,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       el.querySelectorAll(".tm-alt").forEach(b => { b.disabled = true; });
       try {
         const t0 = el._t0 || Date.now(), res = await ge("responder", { questaoId: q.id, alternativa: alt.dataset.alt, tempoSeg: Math.round((Date.now() - t0) / 1000) });
-        mfTQuestaoResultado(el, q, res, alt.dataset.alt); atualizarProgresso();
+        mfTQuestaoResultado(el, q, res, alt.dataset.alt); atualizarProgresso(); if (el.closest("#tm-fim-q")) pintarFq();
       } catch (x) { be(x.message, "erro"); el.querySelectorAll(".tm-alt").forEach(b => { b.disabled = false; }); }
       return;
     }
@@ -5971,7 +5977,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       } catch (x) { be(x.message, "erro"); lo.disabled = false; }
       return;
     }
-    if (e.target.closest("[data-todas]")) { d.__todas = true; acrescentarFinais(r.querySelector("#tm-fim-q"), finaisOrdem.length); return; }
+    const fq = e.target.closest("[data-fq]"); if (fq) { fqAtual += fq.dataset.fq === "prox" ? 1 : -1; pintarFq(); const al = r.querySelector("#tm-fq-nav"); al && al.scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     if (e.target.closest("[data-resolver]")) {
       const nao = finais.filter(q => q.c === null).concat(finais.filter(q => q.c === 0), finais.filter(q => q.c === 1)), ids = nao.slice(0, d.quantidadeFinal).map(q => q.id);
       try { const ses = await ge("iniciarSessao", { tipo: "trilha", nome: `Tema ${d.numero} · ${d.titulo}`, filtro: { ids }, qtd: 0, ordem: "lista", modo: "imediato", tempoLimiteMin: 0 }); location.hash = "#/sessao/" + ses.sessaoId; } catch (x) { be(x.message, "erro"); }
