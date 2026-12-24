@@ -361,3 +361,7 @@ mark.tm-g-nota { text-decoration: underline dotted #475569; text-underline-offse
   body.tm-imprimindo .tm-print-cab img { height: 7mm; width: 7mm; }
   body.tm-imprimindo .tm-sq, body.tm-imprimindo .tm-edit, body.tm-imprimindo .tm-trein { display: none !important; }
 }
+.tm-chip-f { display: inline-flex; align-items: center; gap: .25rem; font-size: .75rem; background: #eef2f7; color: #1E3A6B; border-radius: 999px; padding: .1rem .6rem; text-decoration: none; } .dark .tm-chip-f { background: #1e293b; color: #bcd0f3; }
+.tm-chip-x { font-size: .95rem; line-height: 1; padding: 0 .2rem; color: #64748b; } .tm-chip-x:hover { color: #b91c1c; }
+.tm-chip-add { font-size: .72rem; padding: .05rem .5rem; }
+.tm-aulas-f { margin: .6rem 0 .2rem; font-size: .75rem; }

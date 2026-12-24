@@ -405,6 +405,8 @@ var ACOES = {
   temaImportar: temaImportar_,
   temaSalvar: temaSalvar_,
   temaFocos: temaFocos_,
+  temaDefinirFocos: temaDefinirFocos_,
+  disciplinaDefinirFocos: disciplinaDefinirFocos_,
   temaDefinirSecao: temaDefinirSecao_,
   temaExcluirQuestao: temaExcluirQuestao_,
   temaEditarBloco: temaEditarBloco_,
@@ -3428,8 +3430,9 @@ function temaListar_(u) {
   var discs = lerTudo_('Disciplinas').map(disciplinaDeLinha_).sort(function (a, b) { return a.ordem - b.ordem || (a.nome < b.nome ? -1 : 1); });
   var temas = temasTodos_(), lidas = {}, est = estadoUsuario_(u).r;
   lerTudo_('TemaLeitura').forEach(function (r) { if (String(r[0]) === u && String(r[4] || 'leitura') === 'leitura') lidas[String(r[1]) + '|' + String(r[2])] = 1; });
-  var cart = temaCartoes_(u, temas);
+  var cart = temaCartoes_(u, temas), df = discFocos_();
   discs.forEach(function (d) {
+    d.focos = df[d.id] || [];
     d.temas = temas.filter(function (t) { return t.disciplinaId === d.id; }).map(function (t) {
       var n = 0, ac = 0, tot = 0, venc = 0, m = jsonOr_(t.mapaq, {});
       var comTexto = t.secoes.filter(temaSecaoLida_);
@@ -3475,7 +3478,14 @@ function temaObter_(u, p) {
     var l = idx[map[q]], r = est[q], inc = q in mapa;
     return { id: q, instituicao: l[I_INST], ano: l[I_ANO], numero: l[I_NUM], foco: l[I_FOCO], anulada: !!l[I_ANUL], secaoId: mapa[q] || secaoDe(l), c: r ? r[1] : null };
   });
-  return { id: t.id, numero: t.numero, titulo: t.titulo, subtitulo: t.subtitulo, disciplina: disc, focos: t.focos, caminho: t.finais.caminhoRaiz ? [] : (t.finais.caminho && t.finais.caminho.length ? t.finais.caminho : [t.titulo]), refs: t.refs, aulas: t.aulas, secoes: secoes, lidas: Object.keys(lidas), cartoes: rev,
+  // Aulas do banco ligadas ao(s) foco(s) do tema (as que o próprio tema já cita ficam de fora).
+  var citadas = {}; (t.aulas || []).forEach(function (a) { if (a.aulaId) citadas[a.aulaId] = 1; });
+  var cursos = {}; lerTudo_('Cursos').forEach(function (r) { cursos[String(r[0])] = String(r[1]); });
+  var vistosG = {}, aulasFoco = [];
+  lerTudo_('Aulas').map(aulaDeLinha_).filter(function (a) { return !citadas[a.id] && t.focos.some(function (f) { return f.area === a.area && f.subarea === a.subarea && f.foco === a.foco; }); })
+    .sort(function (x, y) { return (x.ordem || 0) - (y.ordem || 0); })
+    .forEach(function (a) { var g = a.grupo ? 'g:' + a.grupo : 'a:' + a.id; if (vistosG[g]) { vistosG[g].partes++; return; } vistosG[g] = { id: a.id, titulo: a.grupo || a.titulo, tipo: a.tipo, flash: a.flash, curso: cursos[a.cursoId] || '', foco: a.foco, partes: 1 }; aulasFoco.push(vistosG[g]); });
+  return { id: t.id, numero: t.numero, titulo: t.titulo, subtitulo: t.subtitulo, disciplina: disc, focos: t.focos, aulasFoco: aulasFoco, caminho: t.finais.caminhoRaiz ? [] : (t.finais.caminho && t.finais.caminho.length ? t.finais.caminho : [t.titulo]), refs: t.refs, aulas: t.aulas, secoes: secoes, lidas: Object.keys(lidas), cartoes: rev,
     grifos: grifos, finais: finais, excluidas: excluidas, quantidadeFinal: t.finais.quantidade || 20, podeEditar: temaPoder_(u), atualizadoEm: t.atualizadoEm, pontos: { leitura: TEMA_PTS_LEITURA, revisao: TEMA_PTS_REVISAO } };
 }
 
@@ -3633,6 +3643,11 @@ function temaImportar_(u, p) {
   var doc = p.doc, rel = { erros: [], avisos: [], resumo: null };
   if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch (e) { throw erro_('O arquivo não é um JSON válido: ' + e.message); } }
   if (!doc || typeof doc !== 'object') throw erro_('Envie o JSON do tema.');
+  try {   // tema sem focos no JSON: herda os da disciplina escolhida
+    var tj = doc.tema, dfp = discFocos_(), did = str_(p.disciplinaId);
+    if (!did) { var dn = tTxt_(p.disciplinaNome || doc.disciplina, 80).toLowerCase(), dd = lerTudo_('Disciplinas').filter(function (x) { return String(x[1]).toLowerCase() === dn; })[0]; if (dd) did = String(dd[0]); }
+    if (tj && typeof tj === 'object' && (!Array.isArray(tj.focos) || !tj.focos.length) && did && dfp[did] && dfp[did].length) tj.focos = dfp[did];
+  } catch (e) { /* segue sem herdar */ }
   var tema = temaNormalizar_(doc, rel), subst = str_(p.substituirId);
   var discId = str_(p.disciplinaId), discNome = tTxt_(p.disciplinaNome || doc.disciplina, 80);
   var discs = lerTudo_('Disciplinas').map(disciplinaDeLinha_);
@@ -3777,6 +3792,55 @@ function temasDaQuestao_(u, p) {
     if (kk === base || kk.indexOf(base + SEP_ARV) === 0) { var r = est[l[I_ID]]; if (r) { tot++; if (r[1] === 0) err++; } }
   });
   return { temas: out, subfoco: q[I_SUBT] ? q[I_SUBT].split(SEP_ARV) : [], respondidas: tot, erradas: err };
+}
+
+/** Focos ligados às disciplinas (Config "discFocos": {disciplinaId: [{area, subarea, foco}]}). */
+function discFocos_() {
+  var d = lerTudo_('Config');
+  for (var i = 0; i < d.length; i++) if (String(d[i][0]) === 'discFocos') return jsonOr_(d[i][1], {}) || {};
+  return {};
+}
+function focosValidos_(lista) {
+  var out = [], vistos = {};
+  (Array.isArray(lista) ? lista : []).slice(0, 20).forEach(function (f) {
+    f = f || {};
+    var a = tTxt_(f.area), s = tTxt_(f.subarea), fo = tTxt_(f.foco), e = erroTaxAula_(a, s, fo);
+    if (e) throw erro_(e);
+    var k = a + '|' + s + '|' + fo; if (!vistos[k]) { vistos[k] = 1; out.push({ area: a, subarea: s, foco: fo }); }
+  });
+  return out;
+}
+/** Liga (ou troca) os focos de um tema. Pelo menos um. p.caminho (opcional) muda o caminho do tema abaixo do foco. */
+function temaDefinirFocos_(u, p) {
+  exigirPoder_(u, 'temas');
+  var id = str_(p.id), focos = focosValidos_(p.focos);
+  if (!focos.length) throw erro_('O tema precisa de pelo menos um foco.');
+  return comLock_(function () {
+    var d = lerTudo_('Temas'), i;
+    for (i = 0; i < d.length; i++) if (String(d[i][0]) === id) break;
+    if (i >= d.length) throw erro_('Tema não encontrado.');
+    var r = d[i].slice(); r[5] = JSON.stringify(focos);
+    if (p.caminho !== undefined) {
+      var c = subtemaCaminho_(p.caminho); if (c.erro) throw erro_(c.erro);
+      var fin = jsonOr_(r[10], {}); delete fin.caminhoRaiz;
+      if (Array.isArray(p.caminho) && !p.caminho.length) fin.caminhoRaiz = true;
+      fin.caminho = c.ok; r[10] = JSON.stringify(fin);
+    }
+    r[12] = agora_();
+    sh_('Temas').getRange(i + 2, 1, 1, r.length).setValues([r]);
+    return { ok: true, focos: focos };
+  });
+}
+/** Liga uma disciplina a focos: servem de padrão para os temas novos dela e aparecem na página da disciplina. */
+function disciplinaDefinirFocos_(u, p) {
+  exigirPoder_(u, 'temas');
+  var id = str_(p.id), focos = focosValidos_(p.focos);
+  if (!lerTudo_('Disciplinas').some(function (x) { return String(x[0]) === id; })) throw erro_('Disciplina não encontrada.');
+  return comLock_(function () {
+    var m = discFocos_(); if (focos.length) m[id] = focos; else delete m[id];
+    upsertConfig_('discFocos', JSON.stringify(m));
+    return { ok: true, focos: focos };
+  });
 }
 
 /** Lista dos focos do MedOS (para colar no pedido à IA). */
@@ -6307,6 +6371,14 @@ function mfTDesmarcar(raiz, id) { raiz.querySelectorAll(`mark[data-g="${id}"]`).
 
 var mfTemaLimpar = () => {};
 
+/** Janela "Ligar a um foco": escolhe Área › Subárea › Foco (ou cria na hora) e devolve {area, subarea, foco}. */
+async function mfEscolherFoco(titulo) {
+  let esc = null;
+  await mfModalTax({ titulo, corpo: mfCamposTax({}), confirmar: "Ligar", onSubmit: async st => { st = await mfResolverFoco(st); esc = { area: st.area, subarea: st.subarea, foco: st.foco }; } }, {});
+  return esc;
+}
+const mfChipFoco = (f, i, editar) => O`<span class="tm-chip-f">${mfTFoco(f)}${editar ? O`<button type="button" class="tm-chip-x" data-foco-rem="${i}" title="Desligar este foco" aria-label="Desligar o foco ${f.foco}">×</button>` : ""}</span>`;
+
 var mfVTema = { render: async function (r, { params, query: qy }) {
   mfTemaLimpar();
   r.innerHTML = String(Wi(3));
@@ -6330,14 +6402,14 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       <nav class="tm-crumb" aria-label="Você está em"><a href="#/disciplinas">Disciplinas</a><span aria-hidden="true">›</span><a href="#/disciplinas?d=${encodeURIComponent(disc.id || "")}">${disc.nome || ""}</a></nav>
       <div class="tm-head">
         <div class="tm-print-cab"><img src="logo-medos.png" alt=""><span>MedOS</span></div>
-        <p class="tm-meta"><b>Tema ${d.numero}</b>${d.focos.map(f => O`<span>${mfTFoco(f)}</span>`)}</p>
+        <p class="tm-meta"><b>Tema ${d.numero}</b>${d.focos.map((f, i) => mfChipFoco(f, i, d.podeEditar && d.focos.length > 1))}${d.podeEditar ? O`<button type="button" class="tm-lk tm-chip-add" data-foco-add title="Ligar este tema a outro foco"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Foco</button>` : ""}</p>
         <h1 class="tm-title">${d.titulo}</h1>
         ${d.subtitulo ? O`<p class="tm-sub">${d.subtitulo}</p>` : ""}
         <div class="tm-tools">
           <button type="button" class="tm-lk" data-acao="pdf"><i data-lucide="printer" class="h-4 w-4" aria-hidden="true"></i>PDF</button>
           <button type="button" class="tm-lk" data-acao="word"><i data-lucide="download" class="h-4 w-4" aria-hidden="true"></i>Word</button>
           <a class="tm-lk" href="${treinarHref(null)}"><i data-lucide="target" class="h-4 w-4" aria-hidden="true"></i>Treinar este tema</a>
-          ${aulasTema.length ? O`<button type="button" class="tm-lk" data-goto="tm-aulas"><i data-lucide="graduation-cap" class="h-4 w-4" aria-hidden="true"></i>Aulas deste tema</button>` : ""}
+          ${aulasTema.length || (d.aulasFoco || []).length ? O`<button type="button" class="tm-lk" data-goto="tm-aulas"><i data-lucide="graduation-cap" class="h-4 w-4" aria-hidden="true"></i>Aulas deste tema</button>` : ""}
           ${d.podeEditar ? O`<a class="tm-lk" href="#/tema-importar?substituir=${encodeURIComponent(d.id)}"><i data-lucide="upload" class="h-4 w-4" aria-hidden="true"></i>Substituir</a><button type="button" class="tm-lk" data-acao="mover"><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i>Número e disciplina</button><button type="button" class="tm-lk tm-lk-perigo" data-acao="excluir"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir</button>` : ""}
         </div>
         <div class="tm-prog"><span id="tm-lidos"></span><span class="tm-barra"><i id="tm-barra"></i></span><span class="tm-mudo">+${PTS.leitura} pts por subtema</span></div>
@@ -6350,7 +6422,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     <aside class="tm-lado" aria-label="Sumário, galeria e referências">
       <div class="tm-bl"><h3>Sumário</h3><nav id="tm-sum" class="tm-sum"></nav></div>
       <div class="tm-bl" id="tm-gal-bl"><h3>Galeria de imagens e vídeos</h3><div class="tm-gal" id="tm-gal"></div></div>
-      ${aulasTema.length ? O`<div class="tm-bl" id="tm-aulas"><h3>Aulas</h3>${aulasTema.map(a => O`<a class="tm-aula-l" href="${a.aulaId ? "#/aulas?aula=" + encodeURIComponent(a.aulaId) : a.url}" ${a.aulaId ? "" : ot('target="_blank" rel="noopener noreferrer"')}>${a.titulo}<span>${a.aulaId ? "Abrir em Aulas" : "Abrir link ↗"}</span></a>`)}</div>` : ""}
+      ${aulasTema.length || (d.aulasFoco || []).length ? O`<div class="tm-bl" id="tm-aulas"><h3>Aulas</h3>${aulasTema.map(a => O`<a class="tm-aula-l" href="${a.aulaId ? "#/aulas?aula=" + encodeURIComponent(a.aulaId) : a.url}" ${a.aulaId ? "" : ot('target="_blank" rel="noopener noreferrer"')}>${a.titulo}<span>${a.aulaId ? "Abrir em Aulas" : "Abrir link ↗"}</span></a>`)}${(d.aulasFoco || []).length ? O`<p class="tm-mudo tm-aulas-f">Aulas do foco${d.focos.length === 1 ? " " + d.focos[0].foco : ""}</p>${d.aulasFoco.map(a => O`<a class="tm-aula-l" href="#/aulas?aula=${encodeURIComponent(a.id)}">${a.titulo}<span>${a.flash ? "Aula Flash" : a.partes > 1 ? a.partes + " partes" : "Abrir em Aulas"}${a.curso ? " · " + a.curso : ""}</span></a>`)}` : ""}</div>` : ""}
       <div class="tm-bl" id="tm-refs-bl"><h3>Referências (Google Drive)</h3>${d.refs.length ? O`<ol class="tm-refs">${d.refs.map((x, i) => O`<li id="tm-ref-${i + 1}"><span class="tm-ref-n">${i + 1}</span><div><p class="tm-ref-t">${x.autor ? x.autor + " — " : ""}${x.titulo}${x.edicao ? ", " + x.edicao : ""}</p><p class="tm-ref-m"><span>${papel[x.papel] || ""}</span>${x.url ? O`<a href="${x.url}" target="_blank" rel="noopener noreferrer">Abrir no Drive ↗</a>` : ""}</p></div></li>`)}</ol>` : O`<p class="tm-mudo">Este tema não traz referências.</p>`}</div>
       <details class="tm-bl tm-resumo" id="tm-resumo" open><summary><h3>Meu resumo</h3><span id="tm-resumo-n" class="tm-mudo"></span></summary><div id="tm-resumo-l"></div></details>
     </aside>
@@ -6480,6 +6552,16 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
   r.addEventListener("click", async e => {
     const se = e.target.closest("[data-sec-edit]"); if (se) { e.preventDefault(); editarSecao(se.dataset.secEdit); return; }
     const sn = e.target.closest("[data-sqn]"); if (sn) { const det = sn.closest("details"); det._i = (det._i || 0) + Number(sn.dataset.sqn); sqPintarCarrossel(det); return; }
+    const fa = e.target.closest("[data-foco-add],[data-foco-rem]"); if (fa) {
+      e.preventDefault();
+      try {
+        let novos = d.focos.slice();
+        if (fa.dataset.focoRem !== undefined) novos.splice(Number(fa.dataset.focoRem), 1);
+        else { const f = await mfEscolherFoco("Ligar o tema a outro foco"); if (!f) return; novos.push(f); }
+        await ge("temaDefinirFocos", { id: d.id, focos: novos }); be("Focos do tema atualizados.", "ok", 2500); location.reload();
+      } catch (x) { be(x.message, "erro", 5000); }
+      return;
+    }
     const qe = e.target.closest("[data-q-editar]"); if (qe) { e.preventDefault(); mfEditarQuestao(qe.dataset.qEditar, () => location.reload()); return; }
     const qt = e.target.closest("[data-q-tirar],[data-q-voltar]"); if (qt) {
       const volta = qt.dataset.qVoltar !== undefined, qid = qt.dataset.qTirar || qt.dataset.qVoltar;
@@ -6696,7 +6778,7 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
           : O`<div class="mt-6">${$n("layout-grid", "Nenhuma disciplina ainda", d.podeEditar ? "Adicione o primeiro tema por JSON ou ZIP e a disciplina é criada junto." : "Quando um editor adicionar temas, eles aparecem aqui.", d.podeEditar ? O`<a href="#/tema-importar" class="btn btn-primary mt-5">Adicionar tema</a>` : "")}</div>`}`);
     } else {
       r.innerHTML = String(O`<nav class="tm-crumb" aria-label="Você está em"><a href="#/disciplinas">Disciplinas</a></nav>
-        <div class="tm-topo"><div><h1 class="h1">${disc.nome}</h1><p class="muted mt-1 text-sm">Temas numerados, na ordem de estudo.</p></div>${d.podeEditar ? O`<div class="tm-tools"><a class="tm-lk" href="#/tema-importar?d=${encodeURIComponent(disc.id)}"><i data-lucide="upload" class="h-4 w-4" aria-hidden="true"></i>Adicionar tema (JSON ou ZIP)</a><button type="button" class="tm-lk" data-ren-disc><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i>Renomear</button><button type="button" class="tm-lk tm-lk-perigo" data-exc-disc><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir</button></div>` : ""}</div>
+        <div class="tm-topo"><div><h1 class="h1">${disc.nome}</h1><p class="muted mt-1 text-sm">Temas numerados, na ordem de estudo.</p><div class="tm-meta mt-2">${(disc.focos || []).map((f, i) => O`<a class="tm-chip-f" href="#/questoes?arv=${encodeURIComponent([f.area, f.subarea, f.foco].join(" \u203A "))}" title="Treinar este foco">${mfTFoco(f)}</a>${d.podeEditar ? O`<button type="button" class="tm-chip-x" data-dfoco-rem="${i}" title="Desligar este foco da disciplina" aria-label="Desligar o foco ${f.foco}">×</button>` : ""}`)}${d.podeEditar ? O`<button type="button" class="tm-lk tm-chip-add" data-dfoco-add title="Ligar esta disciplina a um foco"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Foco</button>` : ""}</div></div>${d.podeEditar ? O`<div class="tm-tools"><a class="tm-lk" href="#/tema-importar?d=${encodeURIComponent(disc.id)}"><i data-lucide="upload" class="h-4 w-4" aria-hidden="true"></i>Adicionar tema (JSON ou ZIP)</a><button type="button" class="tm-lk" data-ren-disc><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i>Renomear</button><button type="button" class="tm-lk tm-lk-perigo" data-exc-disc><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir</button></div>` : ""}</div>
         ${disc.temas.length ? O`<div class="tm-rows">${disc.temas.map(t => O`<a class="tm-row tm-row-tema" href="#/tema/${encodeURIComponent(t.id)}"><span class="tm-row-n">${dois(t.numero)}</span><span class="tm-row-t"><b>${t.titulo}</b><span class="tm-mudo">${t.focos[0] ? mfTFoco(t.focos[0]) + " · " : ""}${Gt(t.nSecoes, "subtema", "subtemas")}${t.nRefs ? " · " + Gt(t.nRefs, "referência", "referências") : ""}</span></span><span class="tm-row-p"><span class="tm-mudo">${t.lidos} de ${t.nSecoes} lidos${t.respondidas ? " · questões " + Math.round(t.acertos / t.respondidas * 100) + "%" : ""}</span><span class="tm-barra"><i style="width:${t.nSecoes ? t.lidos / t.nSecoes * 100 : 0}%"></i></span>${t.revisoes ? O`<span class="tm-rev">${Gt(t.revisoes, "revisão", "revisões")}</span>` : ""}</span></a>`)}</div>`
           : O`<div class="mt-6">${$n("file-text", "Esta disciplina ainda não tem temas", "")}</div>`}`);
     }
@@ -6708,6 +6790,17 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
     const rec = async () => { d = await ge("temaListar"); desenhar(); };
     try {
       if (e.target.closest("[data-nova-disc]")) { const v = await pn({ titulo: "Nova disciplina", confirmar: "Criar", corpo: O`<label class="label" for="dc-n">Nome</label><input id="dc-n" name="nome" class="input" maxlength="80" autocomplete="off" placeholder="Ex.: Neurologia">`, onSubmit: async v => { await ge("disciplinaSalvar", { nome: v.nome }); } }); if (v) await rec(); }
+      const dfa = disc && e.target.closest("[data-dfoco-add],[data-dfoco-rem]");
+      if (dfa) {
+        try {
+          const novos = (disc.focos || []).slice();
+          if (dfa.dataset.dfocoRem !== undefined) novos.splice(Number(dfa.dataset.dfocoRem), 1);
+          else { const f = await mfEscolherFoco("Ligar a disciplina a um foco"); if (!f) return; novos.push(f); }
+          await ge("disciplinaDefinirFocos", { id: disc.id, focos: novos }); be("Focos da disciplina atualizados.", "ok", 2500);
+          d = await ge("temaListar"); desenhar();
+        } catch (x) { be(x.message, "erro", 5000); }
+        return;
+      }
       if (disc && e.target.closest("[data-ren-disc]")) { const v = await pn({ titulo: "Renomear disciplina", confirmar: "Salvar", corpo: O`<label class="label" for="dc-n">Nome</label><input id="dc-n" name="nome" class="input" maxlength="80" value="${disc.nome}">`, onSubmit: async v => { await ge("disciplinaSalvar", { id: disc.id, nome: v.nome }); } }); if (v) await rec(); }
       if (disc && e.target.closest("[data-exc-disc]")) { if (await Ac(`Excluir a disciplina “${disc.nome}”? Ela só pode ser excluída sem temas.`, { confirmar: "Excluir", perigo: true, titulo: "Excluir disciplina" })) { await ge("disciplinaSalvar", { id: disc.id, excluir: true }); location.hash = "#/disciplinas"; } }
     } catch (x) { be(x.message, "erro"); }
@@ -6804,6 +6897,7 @@ Você **não é autor**. Não resuma, não parafraseie, não corrija o conteúdo
 3. Cabeçalhos e rodapés de página, números de página e "continua" **não entram**. Notas de rodapé entram como bloco de texto próprio ao final do trecho, com a fonte.
 4. Os títulos do livro viram **subtemas** (\`secoes\`), e os subtítulos viram **subtemas dentro de subtemas**: use \`subsecoes\` (lista, com o mesmo formato de uma seção) para cada nível abaixo, quantos níveis o livro (ou a classificação que eu enviar) tiver, até 6. Ex.: "Cefaleias Primárias" › "Enxaqueca" › "Tratamento Profilático" = uma seção com \`subsecoes\` com \`subsecoes\`. O texto que vem logo abaixo de um título, antes do primeiro subtítulo, fica nos \`blocos\` da própria seção; uma seção que só agrupa outras pode ficar sem \`blocos\`. Se eu enviar uma **classificação/índice em árvore** (ex.: o sumário de um PDF), siga exatamente os nomes e a ordem dela para os níveis. Subtítulos que não valem um subtema (rótulos de uma linha) viram parágrafo só com **negrito** (\`**Título**\`). Subtema muito grande (mais de ~25 blocos ou ~30 mil caracteres) deve ser **dividido** em subtemas menores, na fronteira de um título.
    - \`tema.caminho\`: lista com o caminho do tema na árvore de classificação, **abaixo do foco** (o foco vai em \`focos\`). Se o tema é o próprio foco (ex.: foco "Cefaleias" e tema "Cefaleias"), use \`[]\`. Se o tema é um subtema dentro do foco, liste os níveis: tema "Neuroanatomia" no foco "Anatomia, Fisiologia e Semiologia Neurológica" → \`["Neuroanatomia"]\`. É isso que liga o tema às questões classificadas por subtema e ao botão **Treinar** de cada subtema. Se eu não enviar árvore, use só o título do tema.
+   - \`subfoco\` (opcional, em qualquer seção): lista com o caminho **abaixo do foco** do subfoco/sub-subfoco do banco de questões que esse trecho cobre (ex.: \`["Neuroanatomia","Meninges"]\`). Ao fim do trecho o MedOS mostra um carrossel com as questões desse subfoco e das divisões dele. Se eu enviar a árvore de classificação, use os nomes exatos dela; sem árvore, omita (vale o título do subtema).
 5. Preserve **ênfases** do livro: \`**negrito**\`, \`*itálico*\` (nomes científicos, termos em destaque). Letras gregas e unidades como no original (β, ε4, µg, ≥).
 6. Tabelas: reconstrua como \`tabela\` (colunas e linhas) com o título original (ex.: "Tabela 430-3 …"). Verifique linha a linha contra a página. Tabela que o PDF desmontou: refaça lendo a imagem.
 7. Quadros/boxes do livro: \`box_clinico\` com o título e o texto do livro (ver regras abaixo). Tabelas ou listas muito longas podem ficar dentro de \`box_expansivel\` recolhido.
