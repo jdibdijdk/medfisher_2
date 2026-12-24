@@ -5749,7 +5749,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       </div>
       <details class="tm-sum-m"><summary>Sumário</summary><div id="tm-sum-m"></div></details>
       <article class="tm-art" id="tm-art">${ot(secHtml)}
-        <section class="tm-sec tm-fim" id="tm-fim"><h2 class="tm-h2"><span>Questões e desempenho</span></h2><div id="tm-fim-corpo"></div></section>
+        <section class="tm-sec tm-fim" id="tm-fim"><h2 class="tm-h2"><span>Questões e desempenho</span></h2><div id="tm-fim-corpo"></div><div id="tm-fim-q"></div></section>
       </article>
     </div>
     <aside class="tm-lado" aria-label="Sumário, galeria e referências">
@@ -5795,17 +5795,28 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     }).join("");
     const resp = finais.filter(q => q.c !== null && q.c !== 2), ac = resp.filter(q => q.c === 1).length;
     const ordem = finais.slice().sort((a, b) => (a.secaoId ? 0 : 1) - (b.secaoId ? 0 : 1));
-    const mostrar = d.__todas ? ordem : ordem.slice(0, 30);
     r.querySelector("#tm-fim-corpo").innerHTML = `
       <p class="tm-fim-t">Desempenho por subtema</p>
       <div class="tm-tab-s"><table class="tm-desemp"><thead><tr><th>Subtema</th><th>Questões</th><th>Retenção</th><th>Revisar</th></tr></thead><tbody>${linhas}</tbody></table></div>
       <p class="tm-mudo tm-fim-n">O sistema usa o que você lê e o que acerta ou erra em cada subtema para montar as revisões do dia, na tela Início.</p>
       <p class="tm-fim-t">Questões deste tema <span class="tm-mudo">· ${finais.length ? `${ac} de ${resp.length} certas entre as ${resp.length} que você já respondeu` : "nenhuma ainda"}</span></p>
-      ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>
-      <ul class="tm-lq">${mostrar.map(q => `<li><a href="#/q/${encodeURIComponent(q.id)}"><span>${Qi(q.instituicao)} ${Qi(q.ano)}${q.numero ? " · nº " + Qi(q.numero) : ""}</span><span class="tm-mudo">${q.secaoId && nome(q.secaoId) ? "subtema " + Qi(nome(q.secaoId).n) : Qi(q.foco)}</span><span class="${q.c === 1 ? "tm-ok" : q.c === 0 ? "tm-no" : "tm-mudo"}">${q.c === 1 ? "certa" : q.c === 0 ? "errada" : q.anulada ? "anulada" : "não feita"}</span></a></li>`).join("")}</ul>
-      ${finais.length > 30 && !d.__todas ? `<button type="button" class="tm-lk" data-todas>Mostrar as ${finais.length} questões</button>` : ""}` : `<p class="tm-mudo">Nenhuma questão do MedFisher está ligada a este tema ou aos focos dele ainda.</p>`}`;
+      ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões em sequência${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>` : `<p class="tm-mudo">Nenhuma questão do MedFisher está ligada a este tema ou aos focos dele ainda.</p>`}`;
   }
-  pintarFim();
+  // As questões do fim ficam abertas aqui mesmo, para responder direto (montadas uma vez; responder não recarrega a lista).
+  const finaisOrdem = finais.slice().sort((a, b) => (a.secaoId ? 0 : 1) - (b.secaoId ? 0 : 1));
+  let finaisMostradas = 0;
+  function montarFinaisQ() { acrescentarFinais(r.querySelector("#tm-fim-q"), Math.min(finaisOrdem.length, 30)); }
+  function acrescentarFinais(caixa, ate) {
+    caixa.querySelector("[data-todas]")?.remove();
+    const novos = finaisOrdem.slice(finaisMostradas, ate); finaisMostradas = ate;
+    caixa.insertAdjacentHTML("beforeend", novos.map(q => `<div class="tm-q" data-q="${Qi(q.id)}"><p class="tm-mudo">Carregando questão…</p></div>`).join("") + (finaisOrdem.length > ate ? `<button type="button" class="tm-lk" data-todas>Mostrar as ${finaisOrdem.length - ate} questões restantes</button>` : ""));
+    const els = [...caixa.querySelectorAll(".tm-q[data-q]:not([data-ok])")];
+    if (!els.length) return;
+    if (!("IntersectionObserver" in window)) return carregarQuestoes(els);
+    const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); carregarQuestoes(els); } }, { rootMargin: "600px 0px" });
+    io.observe(els[0]);
+  }
+  pintarFim(); montarFinaisQ();
 
   async function atualizarProgresso() {
     try {
@@ -5816,9 +5827,10 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     } catch {}
   }
 
-  // questões dentro do texto
-  (async () => {
-    const els = [...art.querySelectorAll(".tm-q[data-q]")]; if (!els.length) return;
+  // questões dentro do texto (e as do fim): respondem aqui mesmo
+  async function carregarQuestoes(els) {
+    els = els.filter(e => !e.dataset.ok); if (!els.length) return;
+    els.forEach(e => { e.dataset.ok = "1"; });
     const ids = [...new Set(els.map(e => e.dataset.q))]; let itens = [];
     try { for (let i = 0; i < ids.length; i += 40) itens = itens.concat((await ge("buscarQuestao", { ids: ids.slice(i, i + 40), revelar: "respondidas" })).itens); } catch (x) { els.forEach(e => { e.innerHTML = `<p class="tm-mudo">${Qi(x.message)}</p>`; }); return; }
     els.forEach(el => {
@@ -5830,8 +5842,9 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       }
       el._q = q; el._t0 = Date.now();
     });
-    mfCarregarImagens(art); jn(art);
-  })();
+    mfCarregarImagens(r); jn(r);
+  }
+  carregarQuestoes([...art.querySelectorAll(".tm-q[data-q]")]);
 
   // grifos já salvos
   const secEl = id => art.querySelector(`[data-sec="${CSS.escape(id)}"]`);
@@ -5958,7 +5971,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       } catch (x) { be(x.message, "erro"); lo.disabled = false; }
       return;
     }
-    if (e.target.closest("[data-todas]")) { d.__todas = true; pintarFim(); return; }
+    if (e.target.closest("[data-todas]")) { d.__todas = true; acrescentarFinais(r.querySelector("#tm-fim-q"), finaisOrdem.length); return; }
     if (e.target.closest("[data-resolver]")) {
       const nao = finais.filter(q => q.c === null).concat(finais.filter(q => q.c === 0), finais.filter(q => q.c === 1)), ids = nao.slice(0, d.quantidadeFinal).map(q => q.id);
       try { const ses = await ge("iniciarSessao", { tipo: "trilha", nome: `Tema ${d.numero} · ${d.titulo}`, filtro: { ids }, qtd: 0, ordem: "lista", modo: "imediato", tempoLimiteMin: 0 }); location.hash = "#/sessao/" + ses.sessaoId; } catch (x) { be(x.message, "erro"); }
