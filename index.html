@@ -5607,7 +5607,15 @@ function mfTPar(t) { return String(t || "").split(/\n{2,}/).map(x => mfTI(x.trim
 function mfTSeg(s) { s = Math.max(0, Number(s) || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function mfTData(ms) { const d = new Date(ms); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
 function mfTFoco(f) { return [f.area, f.subarea, f.foco].join(" › "); }
-function mfTImgSrc(id, tam = 1600) { return (window.CONFIG || {}).FIREBASE ? MF_GIF : mfFotoUrl(id, tam); }
+// Imagens dos temas ficam no Drive (pasta do Apps Script de fotos) e são lidas direto de lá; não passam pelo banco (Firestore).
+function mfTImgSrc(id, tam = 1600) { return mfFotoUrl(id, tam); }
+document.addEventListener("error", ev => {
+  const t = ev.target; if (!t || t.tagName !== "IMG" || !t.hasAttribute("data-drive") || t.dataset.falhou) return;
+  t.dataset.falhou = "1";
+  if (t.closest(".tm-gal, [data-goto]")) { t.style.visibility = "hidden"; return; }
+  const n = document.createElement("div"); n.className = "tm-img-vazia"; n.append("Não foi possível carregar a imagem. ");
+  const a = document.createElement("a"); a.href = "https://drive.google.com/file/d/" + encodeURIComponent(t.dataset.drive) + "/view"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Abrir no Drive"; n.append(a); t.replaceWith(n);
+}, true);
 function mfTRefs(fonte, t) {
   return (fonte || []).map(f => { const i = t.refs.findIndex(r => r.id === f.ref); return i < 0 ? "" : `<button type="button" class="tm-rf" data-ref="${i + 1}" title="${Qi("Referência " + (i + 1) + (f.local ? " — " + f.local : ""))}">${i + 1}</button>`; }).join("");
 }
@@ -5622,7 +5630,7 @@ function mfTBloco(b, t, c) {
     case "imagem": {
       const gid = "tm-g" + c.gal.length;
       c.gal.push({ id: gid, tipo: "img", rotulo: b.rotulo || "Imagem", legenda: b.legenda, driveId: b.driveId, url: b.url });
-      const img = b.driveId || b.url ? `<img ${b.driveId ? `data-fid="${Qi(b.driveId)}"` : ""} src="${Qi(b.driveId ? mfTImgSrc(b.driveId) : b.url)}" alt="${Qi(b.legenda || b.rotulo || "")}" class="tm-img" loading="lazy" referrerpolicy="no-referrer" data-zoom>` : `<div class="tm-img-vazia">Imagem “${Qi(b.arquivo)}” ainda não foi enviada</div>`;
+      const img = b.driveId || b.url ? `<img ${b.driveId ? `data-drive="${Qi(b.driveId)}"` : ""} src="${Qi(b.driveId ? mfTImgSrc(b.driveId) : b.url)}" alt="${Qi(b.legenda || b.rotulo || "")}" class="tm-img" loading="lazy" referrerpolicy="no-referrer" data-zoom>` : `<div class="tm-img-vazia">Imagem “${Qi(b.arquivo)}” ainda não foi enviada</div>`;
       return `<figure class="tm-fig" id="${gid}">${img}<figcaption>${b.rotulo ? `<b>${Qi(b.rotulo)}.</b> ` : ""}${mfTI(b.legenda)}${mfTRefs(b.fonte, t)}</figcaption></figure>`;
     }
     case "video": {
@@ -5731,7 +5739,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
   r.querySelector("#tm-sum").innerHTML = sumHtml; r.querySelector("#tm-sum-m").innerHTML = sumHtml;
   // galeria
   r.querySelector("#tm-gal").innerHTML = c.gal.length ? c.gal.map(g => g.tipo === "img"
-    ? `<button type="button" data-goto="${g.id}" title="${Qi(g.legenda || g.rotulo)}">${g.driveId || g.url ? `<img ${g.driveId ? `data-fid="${Qi(g.driveId)}"` : ""} src="${Qi(g.driveId ? mfTImgSrc(g.driveId, 400) : g.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="tm-gal-v">sem imagem</span>`}<span>${Qi(g.rotulo)}</span></button>`
+    ? `<button type="button" data-goto="${g.id}" title="${Qi(g.legenda || g.rotulo)}">${g.driveId || g.url ? `<img ${g.driveId ? `data-drive="${Qi(g.driveId)}"` : ""} src="${Qi(g.driveId ? mfTImgSrc(g.driveId, 400) : g.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="tm-gal-v">sem imagem</span>`}<span>${Qi(g.rotulo)}</span></button>`
     : `<button type="button" data-goto="${g.id}" title="${Qi(g.rotulo)}"><span class="tm-gal-vid"><img src="https://i.ytimg.com/vi/${g.youtubeId}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"><i data-lucide="play" class="h-5 w-5" aria-hidden="true"></i></span><span>${Qi(g.rotulo)}</span></button>`).join("") : `<p class="tm-mudo">Este tema não tem imagens nem vídeos.</p>`;
 
   // leitura (Leu?)
@@ -5951,6 +5959,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
 function mfTemaWord(d, art) {
   const cl = art.cloneNode(true);
   cl.querySelectorAll(".tm-leu,.tm-q,.tm-fim,button.tm-rf,.tm-q-link").forEach(x => x.remove());
+  cl.querySelectorAll("img[data-drive]").forEach(i => { i.src = mfFotoUrl(i.dataset.drive, 1400); i.removeAttribute("data-drive"); i.removeAttribute("referrerpolicy"); });
   cl.querySelectorAll("img[data-fid]").forEach(i => { i.src = mfFotoUrl(i.dataset.fid, 1400); i.removeAttribute("loading"); i.removeAttribute("data-zoom"); });
   cl.querySelectorAll(".tm-vid").forEach(v => { const b = v.querySelector("[data-yt]"); if (b) { const cap = v.querySelector("figcaption"); v.innerHTML = `<p>Vídeo: <a href="https://www.youtube.com/watch?v=${b.dataset.yt}">youtube.com/watch?v=${b.dataset.yt}</a></p>` + (cap ? cap.outerHTML : ""); } });
   cl.querySelectorAll("details").forEach(x => x.setAttribute("open", ""));
