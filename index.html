@@ -8424,6 +8424,22 @@ function mfSecaoTrilhasLink(minhas){
       </li>`)}</ul></section>`:""}`),r.addEventListener("click",async s=>{if(await mfCliqueSes(s))return;let mfp=s.target.closest("[data-imprimir]");if(mfp){let o=t.find(u=>u.id===mfp.dataset.imprimir);return mfDialogoImprimir({filtro:o.filtro,total:o.total,titulo:o.nome,qtd:o.qtd,ordem:o.ordem})}let c=s.target.closest("[data-renomear]");if(c){let o=t.find(u=>u.id===c.dataset.renomear);await pn({titulo:"Renomear trilha",corpo:O`<div><label class="label" for="m-nome">Nome da trilha</label><input id="m-nome" name="nome" class="input" maxlength="80" required value="${o.nome}"></div>`,confirmar:"Salvar",onSubmit:async u=>{if(!u.nome.trim())throw new Error("D\xEA um nome \xE0 trilha.");await ge("renomearTrilha",{id:o.id,nome:u.nome}),be("Trilha renomeada.","ok"),window.dispatchEvent(new HashChangeEvent("hashchange"))}});return}let i=s.target.closest("[data-iniciar]");if(i){let o=t.find(u=>u.id===i.dataset.iniciar);await pn({titulo:`Iniciar \u201C${o.nome}\u201D`,corpo:O`<div class="grid grid-cols-2 gap-3">
           <div><label class="label" for="m-modo">Modo</label><select id="m-modo" name="modo" class="input"><option value="imediato">Ver resposta na hora</option><option value="prova">Prova (gabarito no final)</option></select></div>
           <div><label class="label" for="m-tempo">Tempo limite (min)</label><input id="m-tempo" name="tempoLimiteMin" type="number" min="0" max="720" value="0" class="input"></div></div>`,confirmar:"Come\xE7ar",onSubmit:async u=>{let l=await ge("iniciarSessao",{tipo:"trilha",trilhaId:o.id,modo:u.modo,tempoLimiteMin:Number(u.tempoLimiteMin)});e("#/sessao/"+l.sessaoId)}});return}let a=s.target.closest("[data-excluir]");if(a){let o=t.find(u=>u.id===a.dataset.excluir);if(!await Ac(`Excluir a trilha \u201C${o.nome}\u201D? Seu hist\xF3rico de respostas n\xE3o \xE9 afetado.`,{confirmar:"Excluir",perigo:!0,titulo:"Excluir trilha"}))return;try{await ge("excluirTrilha",{id:o.id}),be("Trilha exclu\xEDda.","ok"),window.dispatchEvent(new HashChangeEvent("hashchange"))}catch(u){be(u.message,"erro")}}})}var Hg={};xn(Hg,{render:()=>HA});/** Universidade do Estado do Pará (UEPA): uma só linha; ao clicar, aparecem os professores para escolher quem treinar. */
+const MF_MIN_SIMULADO = 15;   // provas com menos questões ficam só no Banco de Questões
+/** Junta as provas de mesmo nome e seleção (ex.: USP-RP R1) numa linha que expande para os anos. */
+function mfProvasGrupos(lista) {
+  const g = new Map();
+  lista.forEach(p => { const k = p.instituicao + "|" + (p.selecao || ""); if (!g.has(k)) g.set(k, { nome: p.instituicao + (p.selecao ? " " + p.selecao : ""), itens: [] }); g.get(k).itens.push(p); });
+  const ordem = [...g.entries()].sort((a, b) => a[1].nome.localeCompare(b[1].nome, "pt-BR"));
+  return ordem.map(([k, x]) => {
+    const itens = x.itens.sort((a, b) => String(mfAno(b)).localeCompare(String(mfAno(a)), "pt-BR", { numeric: true }));
+    const total = itens.reduce((n, p) => n + p.total, 0);
+    return O`<li><details class="mf-ic py-1" data-k="pg|${k}"><summary class="flex cursor-pointer list-none items-center justify-between gap-3 py-2.5">
+      <span class="flex min-w-0 items-center gap-2 text-sm">${mfChev}<span class="font-semibold">${x.nome}</span><span class="muted">· ${Gt(itens.length, "prova", "provas")} · ${Gt(total, "questão", "questões")}</span></span></summary>
+      <ul class="ml-2 mt-1 divide-y divide-slate-100 border-l-2 border-slate-200 pl-3 dark:divide-slate-800 dark:border-slate-700">${itens.map(p => O`<li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+        <span class="min-w-0 truncate"><span class="font-semibold">${mfAno(p)}</span>${p.rotulo ? " · " + p.rotulo : ""} <span class="muted">· ${Gt(p.total, "questão", "questões")}</span></span>
+        <span class="flex shrink-0 items-center gap-1"><button type="button" class="btn btn-outline btn-sm" data-prova="${p.id}" data-nome="${x.nome} ${mfAno(p)}${p.rotulo ? " · " + p.rotulo : ""}">Fazer prova</button>${mfPode("provas") ? O`<button type="button" class="btn btn-ghost btn-sm px-2" data-excluir-prova="${p.id}" data-nome="${x.nome} ${mfAno(p)}" aria-label="Excluir a prova ${x.nome} ${mfAno(p)}" title="Excluir prova"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button>` : ""}</span></li>`)}</ul></details></li>`;
+  });
+}
 function mfUepaGrupo(lista) {
   const u = lista.filter(p => p.selecao === "UEPA");
   if (!u.length) return "";
@@ -8436,7 +8452,7 @@ function mfUepaGrupo(lista) {
       <span class="min-w-0 truncate">${p.rotulo || "Sem professor"} <span class="muted">· ${Gt(p.total, "questão", "questões")}</span></span>
       <span class="flex shrink-0 items-center gap-1"><button type="button" class="btn btn-outline btn-sm" data-prova="${p.id}" data-nome="UEPA · ${p.rotulo || ""}">Fazer prova</button><button type="button" class="btn btn-ghost btn-sm px-2" data-excluir-prova="${p.id}" data-nome="UEPA · ${p.rotulo || ""}" aria-label="Excluir a prova do professor ${p.rotulo || ""}" title="Excluir prova"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button></span></li>`)}</ul></details></li>`;
 }
-async function HA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarQuestoes",{filtro:{},pagina:1,tamanho:1,facetas:!0}),ge("listarSessoes",{limite:40})]),s=t.facetas.provas.filter(p=>p.selecao!=="Autoral"),i=t.facetas.areas,a=n.sessoes.filter(p=>p.tipo!=="trilha"),o=O`<div class="grid grid-cols-2 gap-3">
+async function HA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarQuestoes",{filtro:{},pagina:1,tamanho:1,facetas:!0}),ge("listarSessoes",{limite:40})]),s=t.facetas.provas.filter(p=>p.selecao!=="Autoral"&&p.total>=MF_MIN_SIMULADO),i=t.facetas.areas,a=n.sessoes.filter(p=>p.tipo!=="trilha"),o=O`<div class="grid grid-cols-2 gap-3">
     <div><label class="label" for="m-modo">Modo</label><select id="m-modo" name="modo" class="input"><option value="prova">Prova (gabarito no final)</option><option value="imediato">Ver resposta na hora</option></select></div>
     <div><label class="label" for="m-tempo">Tempo limite (min)</label><input id="m-tempo" name="tempoLimiteMin" type="number" min="0" max="720" value="0" class="input"></div>
     <div class="col-span-2"><label class="label" for="m-ordem">Ordem das questões</label><select id="m-ordem" name="ordem" class="input"><option value="prova">Original da prova</option><option value="aleatoria">Ordem aleatória (embaralhada)</option></select></div></div>`,u=a.filter(p=>p.fim&&p.perc!==null).slice(0,12).reverse();r.innerHTML=String(O`
@@ -8446,9 +8462,7 @@ async function HA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarQuestoes"
   <div class="mt-6 grid gap-6 lg:grid-cols-2">
     <section class="card" aria-labelledby="t-provas">
       <h2 id="t-provas" class="h2 mb-3">Provas completas</h2>
-      ${s.length?O`<ul class="divide-y divide-slate-100 dark:divide-slate-800">${s.filter(p=>p.selecao!=="UEPA").map(p=>O`
-        <li class="flex items-center justify-between gap-3 py-2.5"><span class="text-sm"><span class="font-semibold">${p.instituicao} ${mfAno(p)}${p.rotulo?" \xB7 "+p.rotulo:""}</span> <span class="muted">· ${Gt(p.total,"quest\xE3o","quest\xF5es")}${p.selecao?" · "+p.selecao:""}</span></span>
-          <span class="flex shrink-0 items-center gap-1"><button type="button" class="btn btn-outline btn-sm" data-prova="${p.id}" data-nome="${p.instituicao} ${mfAno(p)}${p.rotulo?" \xB7 "+p.rotulo:""}">Fazer prova</button><button type="button" class="btn btn-ghost btn-sm px-2" data-excluir-prova="${p.id}" data-nome="${p.instituicao} ${mfAno(p)}${p.rotulo?" \xB7 "+p.rotulo:""}" aria-label="Excluir a prova ${p.instituicao} ${mfAno(p)}${p.rotulo?" \xB7 "+p.rotulo:""}" title="Excluir prova"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button></span></li>`)}${mfUepaGrupo(s)}</ul>`:$n("files","Sem provas","Importe quest\xF5es para liberar as provas completas.",O`<a class="btn btn-primary mt-4" href="#/importar">Importar</a>`)}
+      ${s.length?O`<ul class="divide-y divide-slate-100 dark:divide-slate-800">${mfProvasGrupos(s.filter(p=>p.selecao!=="UEPA"))}${mfUepaGrupo(s)}</ul>`:$n("files","Sem provas","Importe quest\xF5es para liberar as provas completas.",O`<a class="btn btn-primary mt-4" href="#/importar">Importar</a>`)}
     </section>
 
     <section class="card" aria-labelledby="t-sim">
