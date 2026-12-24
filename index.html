@@ -3027,9 +3027,10 @@ function temaNormalizar_(doc, rel) {
         o.fonte = fonte(b, ctx); break;
       case 'imagem':
         o.driveId = /^[\\w-]{10,200}$/.test(tTxt_(b.drive_id)) ? tTxt_(b.drive_id) : ''; o.url = tUrl_(b.url); o.arquivo = tTxt_(b.arquivo, 200);
+        o.imgId = /^ti[\\w]{10,60}$/.test(tTxt_(b.img_id)) ? tTxt_(b.img_id) : '';
         o.legenda = tTxt_(b.legenda, 800); o.rotulo = tTxt_(b.rotulo, 60);
-        if (!o.driveId && !o.url && !o.arquivo) { rel.erros.push(ctx + ': imagem sem "arquivo", "drive_id" ou "url".'); return null; }
-        if (!o.driveId && !o.url) rel.avisos.push(ctx + ': a imagem "' + o.arquivo + '" depende do arquivo .zip (envie o tema em .zip com a pasta imagens/).');
+        if (!o.driveId && !o.url && !o.arquivo && !o.imgId) { rel.erros.push(ctx + ': imagem sem "arquivo", "drive_id" ou "url".'); return null; }
+        if (!o.driveId && !o.url && !o.imgId) rel.avisos.push(ctx + ': a imagem "' + o.arquivo + '" depende do arquivo .zip (envie o tema em .zip com a pasta imagens/).');
         o.fonte = fonte(b, ctx); break;
       case 'video':
         o.youtubeId = tTxt_(b.youtube_id, 20); o.inicio = Math.max(0, Math.floor(Number(b.inicio_s)) || 0); o.fim = Math.max(0, Math.floor(Number(b.fim_s)) || 0);
@@ -4760,6 +4761,7 @@ async function mfCarregarImagens(raiz) {
     let t = null;
     try { t = await Promise.race([Promise.resolve(window.__imagem && window.__imagem(e.dataset.fid)), mfAguardar(12e3).then(() => null)]); } catch {}
     if (t) { e.src = t; try { await e.decode(); } catch {} }
+    else if (e.dataset.drive) { e.removeAttribute("data-fid"); e.removeAttribute("loading"); e.src = mfFotoUrl(e.dataset.drive, 1600); }  // sem cópia no banco: tenta o Drive
     else { let n = document.createElement("p"); n.textContent = "[Imagem indisponível]"; e.replaceWith(n); }
   }));
 }
@@ -5656,8 +5658,8 @@ function mfTBloco(b, t, c) {
     case "tabela": return `<div class="tm-tab">${b.titulo ? `<p class="tm-tab-t">${mfTI(b.titulo)}</p>` : ""}<div class="tm-tab-s"><table><thead><tr>${b.colunas.map(x => `<th>${mfTI(x)}</th>`).join("")}</tr></thead><tbody>${b.linhas.map(l => `<tr>${l.map(x => `<td>${um(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${b.nota || (b.fonte || []).length ? `<p class="tm-tab-n">${mfTI(b.nota)}${mfTRefs(b.fonte, t)}</p>` : ""}</div>`;
     case "imagem": {
       const gid = "tm-g" + c.gal.length;
-      c.gal.push({ id: gid, tipo: "img", rotulo: b.rotulo || "Imagem", legenda: b.legenda, driveId: b.driveId, url: b.url });
-      const img = b.driveId || b.url ? `<img ${b.driveId ? `data-drive="${Qi(b.driveId)}"` : ""} src="${Qi(b.driveId ? mfTImgSrc(b.driveId) : b.url)}" alt="${Qi(b.legenda || b.rotulo || "")}" class="tm-img" loading="lazy" referrerpolicy="no-referrer" data-zoom>` : `<div class="tm-img-vazia">Imagem “${Qi(b.arquivo)}” ainda não foi enviada</div>`;
+      c.gal.push({ id: gid, tipo: "img", rotulo: b.rotulo || "Imagem", legenda: b.legenda, driveId: b.driveId, imgId: b.imgId, url: b.url });
+      const img = b.imgId || b.driveId || b.url ? `<img ${b.imgId ? `data-fid="${Qi(b.imgId)}"` : ""} ${b.driveId ? `data-drive="${Qi(b.driveId)}"` : ""} src="${Qi(b.imgId ? MF_GIF : b.driveId ? mfTImgSrc(b.driveId) : b.url)}" alt="${Qi(b.legenda || b.rotulo || "")}" class="tm-img" loading="lazy" referrerpolicy="no-referrer" data-zoom>` : `<div class="tm-img-vazia">Imagem “${Qi(b.arquivo)}” ainda não foi enviada</div>`;
       return `<figure class="tm-fig" id="${gid}">${img}<figcaption>${b.rotulo ? `<b>${Qi(b.rotulo)}.</b> ` : ""}${mfTI(b.legenda)}${mfTRefs(b.fonte, t)}</figcaption></figure>`;
     }
     case "video": {
@@ -5766,7 +5768,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
   r.querySelector("#tm-sum").innerHTML = sumHtml; r.querySelector("#tm-sum-m").innerHTML = sumHtml;
   // galeria
   r.querySelector("#tm-gal").innerHTML = c.gal.length ? c.gal.map(g => g.tipo === "img"
-    ? `<button type="button" data-goto="${g.id}" title="${Qi(g.legenda || g.rotulo)}">${g.driveId || g.url ? `<img ${g.driveId ? `data-drive="${Qi(g.driveId)}"` : ""} src="${Qi(g.driveId ? mfTImgSrc(g.driveId, 400) : g.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="tm-gal-v">sem imagem</span>`}<span>${Qi(g.rotulo)}</span></button>`
+    ? `<button type="button" data-goto="${g.id}" title="${Qi(g.legenda || g.rotulo)}">${g.imgId || g.driveId || g.url ? `<img ${g.imgId ? `data-fid="${Qi(g.imgId)}"` : ""} ${g.driveId ? `data-drive="${Qi(g.driveId)}"` : ""} src="${Qi(g.imgId ? MF_GIF : g.driveId ? mfTImgSrc(g.driveId, 400) : g.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="tm-gal-v">sem imagem</span>`}<span>${Qi(g.rotulo)}</span></button>`
     : `<button type="button" data-goto="${g.id}" title="${Qi(g.rotulo)}"><span class="tm-gal-vid"><img src="https://i.ytimg.com/vi/${g.youtubeId}/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"><i data-lucide="play" class="h-5 w-5" aria-hidden="true"></i></span><span>${Qi(g.rotulo)}</span></button>`).join("") : `<p class="tm-mudo">Este tema não tem imagens nem vídeos.</p>`;
 
   // leitura (Leu?)
@@ -5986,7 +5988,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
 function mfTemaWord(d, art) {
   const cl = art.cloneNode(true);
   cl.querySelectorAll(".tm-leu,.tm-q,.tm-fim,button.tm-rf,.tm-q-link").forEach(x => x.remove());
-  cl.querySelectorAll("img[data-drive]").forEach(i => { i.src = mfFotoUrl(i.dataset.drive, 1400); i.removeAttribute("data-drive"); i.removeAttribute("referrerpolicy"); });
+  cl.querySelectorAll("img[data-drive]").forEach(i => { i.src = mfFotoUrl(i.dataset.drive, 1400); i.removeAttribute("data-drive"); i.removeAttribute("data-fid"); i.removeAttribute("referrerpolicy"); });
   cl.querySelectorAll("img[data-fid]").forEach(i => { i.src = mfFotoUrl(i.dataset.fid, 1400); i.removeAttribute("loading"); i.removeAttribute("data-zoom"); });
   cl.querySelectorAll(".tm-vid").forEach(v => { const b = v.querySelector("[data-yt]"); if (b) { const cap = v.querySelector("figcaption"); v.innerHTML = `<p>Vídeo: <a href="https://www.youtube.com/watch?v=${b.dataset.yt}">youtube.com/watch?v=${b.dataset.yt}</a></p>` + (cap ? cap.outerHTML : ""); } });
   cl.querySelectorAll("details").forEach(x => x.setAttribute("open", ""));
@@ -6157,13 +6159,17 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
     if (!doc || !verificado) return; bImp.disabled = true; bVer.disabled = true;
     try {
       const pend = []; mfTemaBlocos(doc, b => { if (b.tipo === "imagem" && b.arquivo && !b.drive_id && !b.url) pend.push(b); });
-      const unicos = [...new Set(pend.map(b => b.arquivo))], ids = {}, falhas = [];
+      const unicos = [...new Set(pend.map(b => b.arquivo))], ids = {}, cop = {}, falhas = [];
       for (let i = 0; i < unicos.length; i++) {
         rel.innerHTML = String(O`<p class="muted text-sm">Enviando imagens ${i + 1} de ${unicos.length}…</p>`);
         const ent = zipAchar(unicos[i]); if (!ent) { falhas.push(unicos[i]); continue; }
-        try { const blob = await ent.async("blob"), ext = (ent.name.split(".").pop() || "png").toLowerCase(), tipo = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext] || "image/png"; ids[unicos[i]] = await mfEnviarFoto(new File([blob], ent.name.split("/").pop(), { type: tipo })); } catch (x) { falhas.push(unicos[i] + " (" + x.message + ")"); }
+        const blob = await ent.async("blob"), ext = (ent.name.split(".").pop() || "png").toLowerCase(), tipo = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext] || "image/png";
+        // cópia no banco (é ela que o tema lê primeiro: não depende de permissão do Drive) e cópia no Drive (reserva)
+        let okBanco = false, erroDrive = "";
+        if (window.__gravarBlob) { try { const idb = "ti" + crypto.randomUUID().replace(/-/g, "").slice(0, 16); await window.__gravarBlob(idb, await mfImagemParaBanco(blob)); cop[unicos[i]] = idb; okBanco = true; } catch (x) { falhas.push(unicos[i] + " (banco: " + x.message + ")"); } }
+        try { ids[unicos[i]] = await mfEnviarFoto(new File([blob], ent.name.split("/").pop(), { type: tipo })); } catch (x) { erroDrive = x.message; if (!okBanco) falhas.push(unicos[i] + " (" + x.message + ")"); }
       }
-      pend.forEach(b => { if (ids[b.arquivo]) { b.drive_id = ids[b.arquivo]; delete b.arquivo; } });
+      pend.forEach(b => { if (ids[b.arquivo]) b.drive_id = ids[b.arquivo]; if (cop[b.arquivo]) b.img_id = cop[b.arquivo]; if (ids[b.arquivo] || cop[b.arquivo]) delete b.arquivo; });
       const res = await ge("temaImportar", Object.assign(params(), { doc }));
       be(res.substituido ? "Tema atualizado." : "Tema importado.", "ok");
       if (falhas.length) be(`${falhas.length} imagem(ns) não foram enviadas: ${falhas.slice(0, 3).join(", ")}`, "erro", 9000);
@@ -6280,6 +6286,18 @@ var MF_ICONE_TIPO = { video: "video", pdf: "file-text", audio: "headphones", lin
 var MF_ROTULO_TIPO = { video: "Vídeo", pdf: "PDF", audio: "Áudio", link: "Link" };
 var MF_MAX_ARQUIVO = 30 * 1024 * 1024;
 
+/** Reduz a imagem (até 1600 px, JPEG) para caber num documento do banco (< ~900 KB) e devolve como data URL. */
+async function mfImagemParaBanco(blob) {
+  const img = await new Promise((ok, no) => { const i = new Image(), u = URL.createObjectURL(blob); i.onload = () => { URL.revokeObjectURL(u); ok(i); }; i.onerror = () => no(new Error("imagem ilegível")); i.src = u; });
+  let esc = Math.min(1, 1600 / Math.max(img.width, img.height)), q = 0.85, url = "";
+  for (let k = 0; k < 8; k++) {
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * esc)); c.height = Math.max(1, Math.round(img.height * esc));
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    url = c.toDataURL("image/jpeg", q); if (url.length <= 900000) return url;
+    q = Math.max(0.5, q - 0.1); esc *= 0.85;
+  }
+  throw new Error("imagem grande demais");
+}
 /** Envia o arquivo ao banco em pedaços de ~700 KB (cada documento do Firestore tem limite de 1 MB). */
 async function mfEnviarArquivo(file) {
   const TAM = 700000, id = "af" + crypto.randomUUID().replace(/-/g, "").slice(0, 14), partes = Math.max(1, Math.ceil(file.size / TAM));
