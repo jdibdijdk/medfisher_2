@@ -383,6 +383,11 @@ var ACOES = {
   taxonomia: taxonomia_,
   taxonomiaUso: taxonomiaUso_,
   taxAdicionarFoco: taxAdicionarFoco_,
+  taxSubAdicionar: taxSubAdicionar_,
+  taxSubRenomear: taxSubRenomear_,
+  taxSubRemover: taxSubRemover_,
+  taxImportarArvore: taxImportarArvore_,
+  definirSubfocoQuestao: definirSubfocoQuestao_,
   taxAdicionarSubarea: taxAdicionarSubarea_,
   taxRenomearFoco: taxRenomearFoco_,
   taxMesclarFoco: taxMesclarFoco_,
@@ -793,39 +798,53 @@ function ordenar_(lista, ordem) {
 }
 
 /**
- * Árvore para o filtro: Foco › subtemas (de qualquer profundidade). Vem das questões (campo "subtema") e dos temas (subseções aninhadas).
- * Cada nó traz a chave completa (Área › Subárea › Foco › …) e o total de questões dele e de tudo que está abaixo.
+ * Árvore de classificação: Área › Subárea › Foco › subfocos (qualquer profundidade).
+ * Junta a taxonomia (árvore editável), os temas e as questões. Cada nó traz a chave completa e o total de questões dele e de tudo abaixo.
+ * Por padrão só vêm os nós com questões; com { vazios: true } vem tudo (tela de classificação).
  */
 function arvoreSubtemas_(u, p) {
-  var focos = {}, ordem = [];
-  function foco(a, sb, f) {
-    var k = a + SEP_ARV + sb + SEP_ARV + f;
-    if (!focos[k]) { focos[k] = { chave: k, nome: f, area: a, subarea: sb, foco: f, n: 0, filhos: [], _m: {} }; ordem.push(k); }
-    return focos[k];
-  }
-  function no(pai, nome) {
+  var vazios = !!(p && p.vazios), raiz = { chave: '', filhos: [], _m: {} };
+  function filho(pai, nome) {
     var x = pai._m[nome];
-    if (!x) { x = { chave: pai.chave + SEP_ARV + nome, nome: nome, n: 0, filhos: [], _m: {} }; pai._m[nome] = x; pai.filhos.push(x); }
+    if (!x) { x = { chave: (pai.chave ? pai.chave + SEP_ARV : '') + nome, nome: nome, n: 0, filhos: [], _m: {} }; pai._m[nome] = x; pai.filhos.push(x); }
     return x;
   }
-  // 1) temas, na ordem do texto (dão o esqueleto da árvore)
+  // 1) taxonomia (ordem de fábrica / editada)
+  tax_().areas.forEach(function (a) {
+    var A = filho(raiz, a.nome);
+    a.subareas.forEach(function (s) {
+      var S = filho(A, s.nome);
+      s.focos.forEach(function (f) {
+        var F = filho(S, f); F.tax = true;
+        (function rec(pai, lista) { (lista || []).forEach(function (n) { var x = filho(pai, n.nome); x.tax = true; rec(x, n.filhos); }); })(F, s.arvore && s.arvore[f]);
+      });
+    });
+  });
+  // 2) temas, na ordem do texto
   temasTodos_().forEach(function (t) {
     var cm = temaCaminhos_(t);
     t.focos.forEach(function (f) {
-      var raiz = foco(f.area, f.subarea, f.foco), x = raiz;
-      cm.base.forEach(function (n) { x = no(x, n); });
-      t.secoes.forEach(function (s) { var y = raiz; cm.porSecao[s.id].forEach(function (n) { y = no(y, n); }); });
+      var F = filho(filho(filho(raiz, f.area), f.subarea), f.foco), x = F;
+      cm.base.forEach(function (n) { x = filho(x, n); });
+      t.secoes.forEach(function (s) { var y = F; cm.porSecao[s.id].forEach(function (n) { y = filho(y, n); }); });
     });
   });
-  // 2) questões (completam a árvore e dão as contagens)
+  // 3) questões: completam a árvore e dão as contagens
   indice_().forEach(function (q) {
     if (q[I_ANUL]) return;
-    var raiz = foco(q[I_AREA], q[I_SUB], q[I_FOCO]), x = raiz;
-    raiz.n++;
-    if (q[I_SUBT]) q[I_SUBT].split(SEP_ARV).forEach(function (n) { x = no(x, n); x.n++; });
+    var x = filho(raiz, q[I_AREA]); x.n++;
+    x = filho(x, q[I_SUB]); x.n++;
+    x = filho(x, q[I_FOCO]); x.n++;
+    if (q[I_SUBT]) q[I_SUBT].split(SEP_ARV).forEach(function (n) { x = filho(x, n); x.n++; });
   });
-  function limpa(x) { delete x._m; x.filhos.forEach(limpa); return x; }
-  return { focos: ordem.map(function (k) { return limpa(focos[k]); }).filter(function (f) { return f.filhos.length; }) };
+  var NIVEL = ['area', 'subarea', 'foco'];
+  function limpa(x, prof) {
+    delete x._m; x.nivel = NIVEL[prof] || 'sub';
+    x.filhos = x.filhos.filter(function (c) { return vazios || c.n > 0; });
+    x.filhos.forEach(function (c) { limpa(c, prof + 1); });
+    return x;
+  }
+  return { areas: raiz.filhos.filter(function (a) { return vazios || a.n > 0; }).map(function (a) { return limpa(a, 0); }) };
 }
 
 function facetas_() {
@@ -1642,7 +1661,7 @@ function normalizar_(q, prova) {
 /** Subtema da questão: caminho abaixo do foco (ex.: ["Cefaleias","Cefaleias Primárias","Enxaqueca","Tratamento Profilático"]). Aceita lista ou texto com › > / como separador. */
 function subtemaCaminho_(v) {
   if (v === undefined || v === null || v === '') return { ok: [] };
-  var l = Array.isArray(v) ? v : String(v).split(/\s*[›>\/]\s*/);
+  var l = Array.isArray(v) ? v : String(v).split(/\\s*[›>\\/]\\s*/);
   var out = [];
   for (var i = 0; i < l.length; i++) {
     var n = str_(l[i]).replace(/[|›]/g, '-');
@@ -1867,10 +1886,10 @@ function tax_() {
   for (var i = 0; i < d.length; i++) {
     if (String(d[i][0]) === 'taxonomia') {
       var t = jsonOr_(d[i][1], null);
-      if (t && t.areas) { _taxJ = t; return t; }
+      if (t && t.areas) { _taxJ = semearArvores_(t); return _taxJ; }
     }
   }
-  _taxJ = taxPadrao_();
+  _taxJ = semearArvores_(taxPadrao_());
   return _taxJ;
 }
 
@@ -1892,6 +1911,166 @@ function acrescentarTax_(lista) {
   });
   if (novos.length) salvarTax_(t);
   return novos;
+}
+
+// ───────────────────────────── Árvore de subfocos (Área › Subárea › Foco › subfocos…) ─────────────────────────────
+
+/** Neurologia de fábrica: [foco, [subfocos…]] com [nome, [filhos…]] em qualquer profundidade. */
+var ARVORE_NEURO = [["Anatomia, Fisiologia e Semiologia Neurológica",[["Neuroanatomia",[["Divisões do Sistema Nervoso",[]],["Embriologia do Sistema Nervoso",[]],["Histologia do Sistema Nervoso",[]],["Meninges",[]],["Sistema Ventricular",[]],["Barreiras Encefálicas",[]],["Vascularização do Sistema Nervoso Central",[]],["Medula Espinal",[]],["Tronco Encefálico",[]],["Cerebelo",[]],["Diencéfalo",[]],["Telencéfalo",[]],["Grandes Vias Eferentes",[]],["Grandes Vias Aferentes",[]],["Vias dos Sentidos Especiais",[]],["Sistema Nervoso Periférico",[]],["Sistema Nervoso Autônomo",[]],["Sistema Límbico",[]],["Neuroimagem",[]]]],["Neurofisiologia",[["Potencial de Membrana",[]],["Neurotransmissores",[]],["Pressão Intracraniana e Fluxo Sanguíneo Cerebral",[]],["Metabolismo Cerebral",[]]]],["Semiologia Neurológica",[["Síndromes Cognitivas",[]],["Síndrome do Neurônio Motor Superior e Inferior",[]],["Síndromes Cerebelares",[]],["Síndromes Sensitivas",[]],["Sinais de Irritação Meningorradicular",[]],["Nervos Cranianos (NC)",[]]]]]],["Coma e Alterações da Consciência",[["Conceitos e Fisiopatologia",[]],["Avaliação Clínica",[["Escalas de Avaliação do Nível de Consciência",[]],["Avaliação das Pupilas e Fundo de Olho",[]],["Motricidade Ocular Extrínseca",[]],["Padrão de Resposta Motora",[]],["Padrão Respiratório",[]],["Diagnóstico Topográfico",[]]]],["Investigação",[]],["Encefalopatia de Wernicke-Korsakoff",[["Fatores Predisponentes",[]],["Fisiopatologia",[]],["Quadro Clínico",[]],["Diagnóstico Diferencial",[]],["Tratamento",[]]]],["Estado Confusional Agudo (Delirium)",[["Fisiopatologia",[]],["Fatores de Risco e Predisponentes",[]],["Quadro Clínico",[]],["Critérios Diagnósticos",[]],["Diagnóstico Diferencial",[]],["Investigação",[]],["Tratamento",[]]]],["Hipertensão Intracraniana",[["Fisiopatologia",[]],["Quadro Clínico",[]],["Herniações Cerebrais",[]],["Descompensação da Hipertensão Intracraniana",[]],["Monitorização Cerebral na Hipertensão Intracraniana",[]],["Tratamento da Hipertensão Intracraniana",[]]]],["Morte Encefálica",[["Pré-Requisitos",[]],["Exame Clínico",[]],["Teste da Apneia",[]],["Exames Complementares",[]]]],["Situações Especiais",[["Síndrome do Cativeiro",[]],["Estado de Consciência Mínima",[]]]]]],["Cefaleias",[["Classificação",[]],["Anamnese",[]],["Exame Físico",[]],["Sinais de Alarme",[]],["Cefaleias Primárias",[["Enxaqueca",[["Fisiopatologia",[]],["Pródromo e Aura de Enxaqueca",[]],["Características da Dor",[]],["Complicações",[]],["Fatores Desencadeantes",[]],["Tratamento Sintomático",[]],["Tratamento Profilático",[]]]],["Cefaleia Tipo Tensão",[["Critérios Diagnósticos",[]],["Diagnóstico Diferencial",[]],["Tratamento Sintomático",[]],["Tratamento Profilático",[]]]],["Cefaleia em Salvas",[["Critérios Diagnósticos",[]],["Tratamento Sintomático",[]],["Tratamento Profilático",[]],["Diagnóstico Diferencial",[]]]],["Outras Cefaleias Primárias",[["Hemicrania Paroxística",[]],["Hemicrania Contínua",[]],["Cefaleia Orgásmica",[]],["Cefaleia Hípnica",[]]]]]],["Cefaleias Secundárias",[["Arterite de Células Gigantes",[]],["Trombose Venosa Cerebral",[]],["Pseudotumor Cerebral",[]],["Cefaleia por Hipotensão Liquórica",[]],["Cefaleia Crônica Diária",[]],["Cefaleia nos Tumores Cerebrais",[]],["Outras Cefaleias Secundárias",[["Cefaleia Associada à Hipertensão Arterial",[]],["Cefaleia Associada a Feocromocitoma",[]],["Cefaleia Induzida por Hemorragia Subaracnoidea",[]],["Outras Cefaleias Secundárias Mais Raras",[]]]]]],["Neuralgia Trigeminal",[]]]],["Demências",[["Avaliação Cognitiva",[]],["Comprometimento Cognitivo Leve",[]],["Síndrome Demencial",[["Epidemiologia e Classificação",[]],["Investigação",[]],["Diagnóstico Diferencial",[]]]],["Doença de Alzheimer",[["Epidemiologia",[]],["Fisiopatologia e Fatores de Risco",[]],["Quadro Clínico",[]],["Exames Complementares",[]],["Diagnóstico",[]],["Tratamento",[]]]],["Demência Vascular",[["Epidemiologia e Fisiopatologia",[]],["Quadro Clínico",[]],["Exames Complementares",[]],["Diagnóstico",[]],["Tratamento",[]]]],["Demência Frontotemporal",[]],["Demência com Corpos de Lewy",[]],["Demências Reversíveis",[["Deficiência de Vitamina B12 e Ácido Fólico",[]],["Hidrocefalia de Pressão Normal",[]]]],["Demências Rapidamente Progressivas",[["Doença de Creutzfeldt-Jakob",[]]]]]],["Epilepsias",[["Conceitos em Epilepsia",[["Crises Epilépticas",[]],["Epilepsia",[]],["Convulsão",[]],["Diagnósticos Diferenciais da Perda Transitória da Consciência",[]],["Crise Única e Crise Sintomática Aguda (Provocada)",[]]]],["Classificação das Crises Epilépticas",[["Crises de Início Focal",[["Crises do Lobo Temporal",[]],["Crises Originadas na Ínsula",[]],["Crises dos Lobos Occipital e Parietal",[]]]],["Crises de Início Generalizado",[["Crises de Início Generalizado Motoras",[]],["Crises de Ausência",[]]]],["Crises de Início Desconhecido e Não Classificadas",[]]]],["Exames Complementares",[["Eletroencefalograma",[]],["Neuroimagem em Epilepsia",[]]]],["Classificação das Epilepsias",[]],["Tratamento Medicamentoso das Epilepsias",[["Mecanismo de Ação dos Fármacos Antiepilépticos",[["Drogas Indutoras e Inibidoras",[]]]],["Carbamazepina",[]],["Fenitoína",[]],["Fenobarbital e Primidona",[]],["Ácido Valproico",[]],["Lamotrigina",[]],["Topiramato",[]],["Outros Fármacos Antiepilépticos",[]],["Escolha do Fármaco Antiepiléptico",[]]]],["Síndromes Epilépticas",[["Epilepsia Benigna da Infância",[]],["Síndrome de Dravet",[]],["Síndrome de West",[]],["Síndrome de Lennox-Gastaut",[]],["Epilepsias Generalizadas Idiopáticas",[["Epilepsia de Ausência da Infância",[]],["Epilepsia Mioclônica Juvenil",[]]]],["Epilepsia do Lobo Temporal",[]]]],["Tratamento Cirúrgico",[]],["Estado de Mal Epiléptico",[["Definição e Etiologias",[]],["Tratamento",[["Tratamento Inicial",[]],["Tratamento Específico",[]],["Sedação Contínua",[]]]],["Complicações e Prognóstico",[]]]]]],["Distúrbios do Movimento",[["Anatomia e Fisiologia dos Núcleos da Base",[]],["Fenomenologia dos Distúrbios do Movimento",[["Tremor",[]],["Distonia",[]],["Coreia",[]],["Atetose",[]],["Mioclonias",[]],["Tiques",[]]]],["Síndromes Extrapiramidais",[["Síndrome Parkinsoniana",[["Bradicinesia",[]],["Hipertonia Plástica",[]],["Tremor de Repouso",[]],["Instabilidade Postural",[]],["Classificação e Diagnóstico Diferencial",[]]]],["Síndromes Hipercinéticas",[]],["Doença de Parkinson",[["Epidemiologia",[]],["Fisiopatologia",[]],["Quadro Clínico",[["Manifestações Motoras",[["Manifestações Motoras Precoces",[]],["Manifestações Motoras Tardias",[]]]],["Manifestações Não Motoras",[["Manifestações Não Motoras Precoces",[]],["Manifestações Não Motoras Tardias",[]]]]]],["Exames Complementares",[]],["Diagnóstico",[["Diagnóstico",[]],["Diagnóstico Diferencial",[]]]],["Tratamento",[["Tratamento dos Sintomas Leves",[]],["Tratamento dos Sintomas Incapacitantes",[]],["Tratamento dos Sintomas Não Motores",[]],["Complicações do Tratamento com Levodopa",[]]]]]],["Parkinsonismo Secundário",[["Etiologias",[["Parkinsonismo Medicamentoso",[]]]]]],["Parkinsonismo Plus",[["Demência com Corpos de Lewy",[]],["Atrofia de Múltiplos Sistemas",[]],["Degeneração Córtico-Basal",[]],["Paralisia Supranuclear Progressiva",[]]]],["Parkinsonismo Heredodegenerativo",[["Doença de Wilson",[]],["Doença de Huntington",[]]]],["Tremor Essencial",[["Epidemiologia e Fatores de Risco",[]],["Quadro Clínico",[]],["Diagnóstico Diferencial",[]],["Tratamento",[]]]],["Outros Distúrbios do Movimento",[["Coreia de Sydenham",[]],["Síndrome de Tourette",[]],["Distonia induzida por Neurolépticos",[]],["Discinesia Tardia",[]]]]]]]],["Doenças Neuromusculares",[["Neuropatias Periféricas",[["Anatomia do Sistema Nervoso Periférico",[["Raízes Nervosas",[]],["Plexos",[]],["Nervos Periféricos",[]]]],["Semiologia dos Transtornos dos Nervos Periféricos",[["Dor Neuropática",[]],["Síndromes Radiculares",[]],["Plexopatias",[]],["Neuropatias Periféricas",[]]]],["Eletroneuromiografia",[]],["Classificação das Neuropatias Periféricas",[]],["Síndrome de Guillain-Barré",[["Fisiopatologia",[]],["Quadro Clínico",[["Manifestações Sensitivas",[]],["Manifestações Motoras",[]],["Manifestações Autonômicas",[]],["Complicações",[]]]],["Exames Complementares",[["Líquor",[]],["Eletroneuromiografia",[]]]],["Tratamento",[["Tratamento Geral",[]],["Tratamento Específico",[["Imunoglobulina Endovenosa",[]],["Plasmaférese",[]]]]]],["Prognóstico",[]]]],["Polineuropatias",[["Polineuropatia Diabética",[]],["Polineuropatia Alcoólica",[]],["Polineuropatias Tóxicas",[]],["Polineuropatias Carenciais",[["Deficiência de Vitamina B12 e Ácido Fólico",[]]]]]],["CIDP (Polineuropatia Desmielinizante Inflamatória Crônica)",[]],["Neuropatias Hereditárias",[["Porfiria Intermitente Aguda",[]],["Amiotrofia Espinhal Progressiva",[["Genética",[]],["Quadro Clínico",[]]]]]],["Neuropatias Autonômicas",[]]]],["Miopatias",[["Classificação das Miopatias",[]],["Miopatias Metabólicas",[]],["Miopatias Inflamatórias",[]],["Distrofinopatias",[]],["Canalopatias",[["Hipertermia Maligna",[]],["Paralisia Periódica",[]]]],["Rabdomiólise",[]],["Alterações Miopáticas no Paciente Idoso",[["Sarcopenia do Envelhecimento",[]],["Síndrome da Fragilidade",[]]]],["Síndrome Neuroléptica Maligna",[]]]],["Doenças da Junção Neuromuscular",[["Doenças da Junção Neuromuscular",[]],["Doença do Neurônio Motor",[["Semiologia dos Transtornos de Força Muscular",[["Síndrome do Neurônio Motor Superior",[]],["Síndrome do Neurônio Motor Inferior",[]]]],["Doença do Neurônio Motor",[]],["Esclerose Lateral Amiotrófica",[["Etiopatogenia",[]],["Quadro Clínico",[]],["Diagnóstico",[]],["Tratamento",[]],["Prognóstico",[]]]]]]]]]],["Acidentes Vasculares Cerebrais (AVC)",[["Acidente Vascular Cerebral Isquêmico",[["Neuroanatomia Vascular",[]],["Definição de Acidente Vascular Cerebral",[]],["Fatores de Risco",[]],["Fisiopatologia",[]],["Quadro Clínico",[]],["Escala de AVC do NIHSS (National Institutes of Health Stroke Scale)",[]],["Exames de Imagem Neurovascular",[["Tomografia Computadorizada",[]],["Ressonância Magnética",[]],["Angiografia Digital",[]]]],["Ataque Isquêmico Transitório",[["Escore ABCD2",[]],["Tratamento",[]]]],["Tratamento da Fase Aguda do Acidente Vascular Cerebral Isquêmico",[["Trombólise Endovenosa",[]],["Trombólise Intra-Arterial",[]],["Trombectomia Mecânica",[]],["Tratamento Geral",[]],["Craniectomia Descompressiva",[]]]],["Investigação Etiológica e Profilaxia Secundária",[["Classificação de TOAST",[]],["Investigação Etiológica",[]],["Profilaxia Secundária",[]]]]]],["Acidente Vascular Cerebral Hemorrágico",[["Acidente Vascular Cerebral Hemorrágico Intraparenquimatoso",[["Etiologias e Fisiopatologia",[]],["Quadro Clínico",[]],["Tratamento Clínico",[]],["Tratamento Cirúrgico",[]],["Prognóstico",[]]]],["Hemorragia Subaracnoidea (HSA)",[["Fisiopatologia",[]],["Quadro Clínico",[]],["Investigação",[["Tomografia Computadorizada",[]],["Líquor",[]],["Angiografia Digital",[]]]],["Tratamento",[["Tratamento Clínico",[]],["Tratamento Cirúrgico",[]]]]]]]]]],["Distúrbios do Sono",[["Fisiologia do Sono Normal",[]],["Classificação dos Distúrbios do Sono",[]],["Distúrbios Respiratórios do Sono",[["Eventos Respiratórios Durante o Sono",[]],["Polissonografia",[]],["Síndrome da Apneia Obstrutiva do Sono",[["Fisiopatologia",[]],["Fatores de Risco",[]],["Quadro Clínico",[]],["Diagnóstico",[]],["Tratamento",[]]]],["Síndrome da Apneia Central do Sono",[["Etiologias",[]]]]]],["Insônia",[["Causas",[]],["Quadro Clínico",[]],["Tratamento",[]]]],["Síndrome das Pernas Inquietas",[]],["Parassonias",[["Parassonias do Sono REM",[]],["Parassonias do Sono Não REM",[["Terror Noturno",[]],["Sonambulismo",[]]]]]]]],["Mielopatias",[["Anatomia da Medula",[]],["Síndromes Medulares",[["Mielite Transversa",[]],["Síndrome de Brown-Séquard",[]],["Síndrome da Artéria Espinhal Anterior",[]],["Siringomielia",[]],["Tabes Dorsalis",[]]]],["Degeneração Combinada Subaguda da Medula",[]]]],["Doenças Imunológicas do Sistema Nervoso Central",[["Doenças Desmielinizantes",[]],["Manifestações Neurológicas das Doenças Sistêmicas",[["Neurossarcoidose",[]]]]]],["Tumores do Sistema Nervoso Central",[["Classificação dos Tumores do Sistema Nervoso Central",[]],["Quadro Clínico",[]],["Síndromes Paraneoplásicas",[]],["Exames de Neuroimagem",[]],["Meningiomas",[]],["Neurinomas do VIII NC (Nervo Vestíbulo-Coclear)",[]],["Metástases Cerebrais",[]]]],["Traumatismo Craniencefálico",[["Epidemiologia e Fisiopatologia",[]],["Classificação",[]],["Quadro Clínico e Indicações de Tomografia de Crânio",[["Lesões Focais",[["Hematoma Extradural",[]],["Hematoma Subdural",[["Hematoma Subdural Agudo",[]],["Hematoma Subdural Crônico",[]]]]]],["Lesões Difusas",[["Lesão Axonal Difusa",[]],["Hemorragia Subaracnoidea Traumática",[]],["Brain Swelling",[]]]],["Fraturas de Crânio",[["Fratura de Base de Crânio",[]]]]]],["Avaliação Inicial",[["Escala de Coma de Glasgow",[]]]],["Manejo Clínico",[]],["Hipertensão Intracraniana",[]],["Tratamento Cirúrgico",[]],["Hidrocefalia",[]]]],["Neurologia Vestibular",[["Semiologia Vestibular",[]],["Síndromes Vestibulares Periféricas",[["Vertigem Posicional Paroxística Benigna",[]],["Vertigem Fóbica",[]],["Neurite Vestibular",[]],["Síndrome de Ménière",[]]]],["Síndromes Vestibulares Centrais",[["Isquemia de Fossa Posterior",[]]]]]],["Infecções de Sistema Nervoso Central",[["Meningites",[["Meningites virais",[]],["Meningites bacterianas",[]]]],["Meningoencefalite herpética",[]],["Encefalites Autoimunes",[]],["Abscesso cerebral",[]]]]];
+
+function nosDe_(lista) {
+  return (lista || []).map(function (x) { return { nome: x[0], filhos: nosDe_(x[1]) }; });
+}
+
+/** Garante, na cópia da taxonomia, a árvore de Neurologia (foco = 1º nível). Só entra se a subárea ainda não tem "arvore". */
+function semearArvores_(t) {
+  var a = t.areas.filter(function (x) { return x.nome === 'Clínica Médica'; })[0];
+  var s = a && a.subareas.filter(function (x) { return x.nome === 'Neurologia'; })[0];
+  if (!s || s.arvore) return t;
+  s.arvore = {};
+  var novos = [];
+  ARVORE_NEURO.forEach(function (f) { novos.push(f[0]); s.arvore[f[0]] = nosDe_(f[1]); });
+  s.focos = novos.concat((s.focos || []).filter(function (f) { return novos.indexOf(f) < 0; }));
+  return t;
+}
+
+/** Lista de filhos do nó "caminho" dentro do foco (cria o que faltar quando criar = true). null se não existir. */
+function listaArv_(s, foco, caminho, criar) {
+  if (!s.arvore) { if (!criar) return null; s.arvore = {}; }
+  if (!s.arvore[foco]) { if (!criar) return null; s.arvore[foco] = []; }
+  var lista = s.arvore[foco];
+  for (var i = 0; i < caminho.length; i++) {
+    var no = lista.filter(function (x) { return x.nome === caminho[i]; })[0];
+    if (!no) { if (!criar) return null; no = { nome: caminho[i], filhos: [] }; lista.push(no); }
+    lista = no.filhos;
+  }
+  return lista;
+}
+
+function caminhoParam_(v) {
+  var r = subtemaCaminho_(v);
+  if (r.erro) throw erro_(r.erro);
+  return r.ok;
+}
+
+function subareaDeTax_(t, area, sub, foco) {
+  var s = subareaTax_(t, area, sub);
+  if (s.focos.indexOf(foco) < 0) throw erro_('Foco não encontrado: "' + foco + '".');
+  return s;
+}
+
+function taxSubAdicionar_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), pai = caminhoParam_(p.caminho), nome = caminhoParam_([p.nome])[0];
+  if (!nome) throw erro_('Informe o nome do subfoco.');
+  return comLock_(function () {
+    var t = JSON.parse(JSON.stringify(tax_())), s = subareaDeTax_(t, area, sub, foco), l = listaArv_(s, foco, pai, true);
+    if (l.some(function (x) { return x.nome === nome; })) throw erro_('Já existe um subfoco com esse nome aí.');
+    l.push({ nome: nome, filhos: [] });
+    salvarTax_(t);
+    return { ok: true };
+  });
+}
+
+/** Questões (índice) cujo caminho de subfoco começa por "caminho" dentro do foco. */
+function questoesDoSubfoco_(area, sub, foco, caminho) {
+  var pref = caminho.join(SEP_ARV), out = [];
+  indice_().forEach(function (q) {
+    if (q[I_AREA] !== area || q[I_SUB] !== sub || q[I_FOCO] !== foco || !q[I_SUBT]) return;
+    if (q[I_SUBT] === pref || q[I_SUBT].indexOf(pref + SEP_ARV) === 0) out.push(q);
+  });
+  return out;
+}
+
+/** Grava o caminho de subfoco (lista) de uma questão. */
+function gravarSubtemaQuestao_(id, caminho) {
+  var pos = idMap_()[id];
+  if (pos === undefined) return;
+  var cel = sh_('Questoes').getRange(pos + 2, 16), ex = jsonOr_(cel.getValue(), {}) || {};
+  if (caminho.length) ex.subtema = caminho; else delete ex.subtema;
+  cel.setValue(JSON.stringify(ex));
+}
+
+function taxSubRenomear_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), cam = caminhoParam_(p.caminho), para = caminhoParam_([p.para])[0];
+  if (!cam.length) throw erro_('Informe o subfoco.');
+  if (!para) throw erro_('Informe o novo nome.');
+  return comLock_(function () {
+    var t = JSON.parse(JSON.stringify(tax_())), s = subareaDeTax_(t, area, sub, foco);
+    var pai = cam.slice(0, -1), de = cam[cam.length - 1], l = listaArv_(s, foco, pai, true);
+    var no = l.filter(function (x) { return x.nome === de; })[0];
+    if (!no) { no = { nome: de, filhos: [] }; l.push(no); }   // existia só nas questões
+    if (de !== para) {
+      var ja = l.filter(function (x) { return x.nome === para; })[0];
+      if (ja) {   // mescla os filhos no que já existe
+        (function mescla(dest, orig) { orig.forEach(function (c) { var d = dest.filter(function (x) { return x.nome === c.nome; })[0]; if (d) mescla(d.filhos, c.filhos); else dest.push(c); }); })(ja.filhos, no.filhos);
+        l.splice(l.indexOf(no), 1);
+      } else no.nome = para;
+    }
+    salvarTax_(t);
+    var qs = questoesDoSubfoco_(area, sub, foco, cam);
+    qs.forEach(function (q) {
+      var c = q[I_SUBT].split(SEP_ARV); c[cam.length - 1] = para;
+      gravarSubtemaQuestao_(q[I_ID], c);
+    });
+    esquecerQuestoes_(qs.map(function (q) { return q[I_ID]; })); _idx = null; _idMap = null;
+    return { ok: true, questoes: qs.length };
+  });
+}
+
+function taxSubRemover_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var area = str_(p.area), sub = str_(p.subarea), foco = str_(p.foco), cam = caminhoParam_(p.caminho);
+  if (!cam.length) throw erro_('Informe o subfoco.');
+  var uso = questoesDoSubfoco_(area, sub, foco, cam).length;
+  if (uso) throw erro_('Esse subfoco está em uso (' + uso + ' questões). Mova ou reclassifique as questões antes de remover.');
+  return comLock_(function () {
+    var t = JSON.parse(JSON.stringify(tax_())), s = subareaDeTax_(t, area, sub, foco), l = listaArv_(s, foco, cam.slice(0, -1), false);
+    if (l) { var i = l.map(function (x) { return x.nome; }).indexOf(cam[cam.length - 1]); if (i >= 0) l.splice(i, 1); }
+    salvarTax_(t);
+    return { ok: true };
+  });
+}
+
+/** Cola uma árvore em texto (recuo = nível): linhas sem recuo são focos; as de baixo, subfocos. Mescla com o que já existe. */
+function taxImportarArvore_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var area = str_(p.area), sub = str_(p.subarea), linhas = String(p.texto || '').split(/\\r?\\n/).filter(function (l) { return l.trim(); });
+  if (!linhas.length) throw erro_('Cole a árvore (uma linha por item, com recuo para os níveis).');
+  if (linhas.length > 3000) throw erro_('Árvore grande demais (máximo 3000 linhas).');
+  return comLock_(function () {
+    var t = JSON.parse(JSON.stringify(tax_())), s = subareaTax_(t, area, sub), pilha = [], novos = 0, unid = 0;
+    var rec_ = function (l) { return l.match(/^[ \\t]*/)[0].replace(/\\t/g, '    ').length; };
+    linhas.forEach(function (l) { var m = rec_(l); if (m && (!unid || m < unid)) unid = m; });
+    unid = unid || 1;
+    linhas.forEach(function (l) {
+      var nivel = Math.round(rec_(l) / unid), nome = caminhoParam_([l.trim().replace(/^[-*•]\\s+/, '')])[0];
+      if (!nome) return;
+      if (nivel > pilha.length) nivel = pilha.length;
+      pilha = pilha.slice(0, nivel); pilha.push(nome);
+      var foco = pilha[0];
+      if (s.focos.indexOf(foco) < 0) { s.focos.push(foco); novos++; }
+      if (pilha.length > 1) {
+        var pai = listaArv_(s, foco, pilha.slice(1, -1), true);
+        if (!pai.some(function (x) { return x.nome === nome; })) { pai.push({ nome: nome, filhos: [] }); novos++; }
+      } else listaArv_(s, foco, [], true);
+    });
+    salvarTax_(t);
+    return { ok: true, novos: novos };
+  });
+}
+
+/** Define o subfoco (caminho abaixo do foco) de uma questão. */
+function definirSubfocoQuestao_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var id = str_(p.id), cam = caminhoParam_(p.caminho);
+  return comLock_(function () {
+    if (idMap_()[id] === undefined) throw erro_('Questão não encontrada.');
+    gravarSubtemaQuestao_(id, cam);
+    esquecerQuestoes_([id]); _idx = null; _idMap = null;
+    return { id: id, subtema: cam };
+  });
 }
 
 // ───────────────────────────── Seleção da prova (R1, R+, Prova de Título) ─────────────────────────────
@@ -3967,6 +4146,16 @@ function esquecerQuestoes_(ids) {
   try { CacheService.getScriptCache().removeAll(ids.map(function (id) { return 'q:' + id; })); } catch (e) { /* ignore */ }
 }
 
+/** Leva a árvore de subfocos de um foco para outro (mescla se o destino já tem). */
+function moverArvoreFoco_(sOrig, de, sDest, para) {
+  if (!sOrig.arvore || !sOrig.arvore[de]) return;
+  var lista = sOrig.arvore[de];
+  delete sOrig.arvore[de];
+  sDest.arvore = sDest.arvore || {};
+  var dest = sDest.arvore[para] = sDest.arvore[para] || [];
+  (function mescla(d, o) { o.forEach(function (c) { var x = d.filter(function (y) { return y.nome === c.nome; })[0]; if (x) mescla(x.filhos, c.filhos); else d.push(c); }); })(dest, lista);
+}
+
 function taxRenomearFoco_(u, p) {
   exigirPoder_(u, 'classificacao');
   var area = str_(p.area), sub = str_(p.subarea), de = str_(p.de), para = str_(p.para).slice(0, 120);
@@ -3978,6 +4167,7 @@ function taxRenomearFoco_(u, p) {
     var existe = s.focos.indexOf(para) >= 0;
     if (existe && p.mesclar !== true) throw erro_('Já existe um foco com esse nome nessa subárea.');
     if (existe) s.focos.splice(i, 1); else s.focos[i] = para;
+    moverArvoreFoco_(s, de, s, para);
     salvarTax_(t);
     var q = trocarFoco_('Questoes', 5, area, sub, de, para);
     trocarFoco_('Aulas', 3, area, sub, de, para);
@@ -4004,6 +4194,7 @@ function taxMesclarFoco_(u, p) {
     var ultimo = s.focos.length === 1;
     if (ultimo && a.subareas.length === 1) throw erro_('Esse é o único foco da única subárea de "' + area + '". Crie outro foco antes de mesclar.');
     s.focos.splice(s.focos.indexOf(de), 1);
+    moverArvoreFoco_(s, de, d, nFoco);
     if (ultimo) a.subareas = a.subareas.filter(function (x) { return x.nome !== sub; });
     salvarTax_(t);
     var q = moverFoco_('Questoes', 5, area, sub, de, nArea, nSub, nFoco);
@@ -4027,6 +4218,7 @@ function taxRemoverFoco_(u, p) {
     if (i < 0) throw erro_('Foco não encontrado.');
     if (s.focos.length === 1) throw erro_('A subárea precisa ter ao menos um foco.');
     s.focos.splice(i, 1);
+    if (s.arvore) delete s.arvore[foco];
     salvarTax_(t);
     return { taxonomia: t };
   });
@@ -5184,19 +5376,18 @@ function mfArvore({ raiz, a, aoMudar }) {
     } else { podar(k); a.arv.push(k); }
     normalizar(focos); aoMudar();
   }
-  function rotulo(k) { const p = base(k).split(SEP); return p.slice(2).join(SEP) + (k.charAt(0) === "=" ? " (só este nível)" : ""); }
+  function rotulo(k) { return base(k).split(SEP).join(SEP) + (k.charAt(0) === "=" ? " (só este nível)" : ""); }
   function chips() {
     const lista = a.arv.map(k => `<span class="arv-chip" title="${Qi(base(k))}"><span>${Qi(rotulo(k))}</span><button type="button" data-arv-x="${Qi(k)}" aria-label="Remover ${Qi(rotulo(k))}">×</button></span>`).join("");
     alvo.querySelector("#arv-chips").innerHTML = lista;
-    alvo.querySelector("#arv-ab").querySelector("b").textContent = a.arv.length ? `Subtemas · ${a.arv.length}` : "Subtemas";
+    alvo.querySelector("#arv-ab").querySelector("b").textContent = a.arv.length ? `Classificação · ${a.arv.length}` : "Classificação";
   }
   function colHtml(titulo, ns) {
     return `<div class="arv-col"><p class="arv-tit">${Qi(titulo)}</p>${ns.map(n => {
       const ck = cobre(n.chave), pc = parcial(n.chave);
-      return `<div class="arv-lin" data-k="${Qi(n.chave)}"><input type="checkbox" tabindex="-1" ${ck ? "checked" : ""} ${pc ? 'data-p="1"' : ""} aria-label="${Qi(n.nome)}"><span class="arv-nm">${Qi(n.nome)}${n.subarea ? `<small>${Qi(n.subarea)}</small>` : ""}</span><span class="arv-n">${n.n || ""}</span>${n.filhos.length ? '<span class="arv-seta" aria-hidden="true">›</span>' : ""}</div>`;
+      return `<div class="arv-lin" data-k="${Qi(n.chave)}"><input type="checkbox" tabindex="-1" ${ck ? "checked" : ""} ${pc ? 'data-p="1"' : ""} aria-label="${Qi(n.nome)}"><span class="arv-nm">${Qi(n.nome)}</span><span class="arv-n">${n.n || ""}</span>${n.filhos.length ? '<span class="arv-seta" aria-hidden="true">›</span>' : ""}</div>`;
     }).join("")}</div>`;
   }
-  function focosVisiveis() { return focos.filter(f => (!a.area.length || a.area.includes(f.area)) && (!a.subarea.length || a.subarea.includes(f.subarea)) && (!a.foco.length || a.foco.includes(f.foco))); }
   const pn = () => alvo.querySelector("#arv-pn");
   function pintaMarcas() { pn().querySelectorAll(".arv-lin").forEach(l => { const k = l.dataset.k, i = l.querySelector("input"); i.checked = cobre(k); i.indeterminate = parcial(k); }); }
   function abrirColuna(prof, n) {   // prof = índice da coluna onde fica a lista de filhos de n
@@ -5206,16 +5397,27 @@ function mfArvore({ raiz, a, aoMudar }) {
   }
   function abrir() {
     aberto = true; const p = pn(); p.hidden = false;
-    const v = focosVisiveis();
-    p.innerHTML = v.length ? colHtml("Foco", v) : `<div class="arv-col"><p class="muted p-3 text-sm">Nenhum foco com subtemas nos filtros atuais.</p></div>`;
+    p.innerHTML = focos.length ? colHtml("Áreas", focos) : `<div class="arv-col"><p class="muted p-3 text-sm">Nenhuma questão classificada ainda.</p></div>`;
     pintaMarcas();
   }
   function fechar() { aberto = false; pn().hidden = true; }
   async function iniciar() {
-    try { focos = (await ge("arvoreSubtemas", {})).focos || []; } catch { focos = []; }
+    try { focos = (await ge("arvoreSubtemas", {})).areas || []; } catch { focos = []; }
     indexa(focos);
-    if (!focos.length && !a.arv.length) { alvo.innerHTML = ""; return; }
-    alvo.innerHTML = `<div class="relative"><div class="flex flex-wrap items-center gap-2"><button type="button" class="btn btn-outline btn-sm" id="arv-ab" aria-expanded="false"><i data-lucide="layers" class="h-4 w-4" aria-hidden="true"></i><b>Subtemas</b><i data-lucide="chevron-down" class="h-4 w-4" aria-hidden="true"></i></button><span class="flex flex-wrap items-center gap-2" id="arv-chips"></span></div><div class="arv-pn" id="arv-pn" hidden></div></div>`;
+    if (a.area.length || a.subarea.length || a.foco.length) {   // links antigos (?area=, ?subarea=, ?foco=) viram seleção na árvore
+      const nivel = a.foco.length ? "foco" : a.subarea.length ? "subarea" : "area", nomes = a[nivel], ch = [];
+      Object.values(por).forEach(n => {
+        if (n.nivel !== nivel || !nomes.includes(n.nome)) return;
+        const p = n.chave.split(SEP);
+        if (a.area.length && !a.area.includes(p[0])) return;
+        if (a.subarea.length && p[1] && !a.subarea.includes(p[1])) return;
+        ch.push(n.chave);
+      });
+      a.area = []; a.subarea = []; a.foco = [];
+      ch.forEach(k => { if (!a.arv.includes(k)) a.arv.push(k); });
+      normalizar(focos); chips(); aoMudar();
+    }
+    alvo.innerHTML = `<div class="relative"><div class="flex flex-wrap items-center gap-2"><button type="button" class="btn btn-outline btn-sm" id="arv-ab" aria-expanded="false"><i data-lucide="layers" class="h-4 w-4" aria-hidden="true"></i><b>Classificação</b><i data-lucide="chevron-down" class="h-4 w-4" aria-hidden="true"></i></button><span class="flex flex-wrap items-center gap-2" id="arv-chips"></span></div><div class="arv-pn" id="arv-pn" hidden></div></div>`;
     chips(); jn(alvo);
     alvo.addEventListener("click", ev => {
       const x = ev.target.closest("[data-arv-x]"); if (x) { const k = x.dataset.arvX; a.arv = a.arv.filter(s => s !== k); chips(); aoMudar(); return; }
@@ -8243,11 +8445,8 @@ function NA(r){let s=r.length,i=512/s,a=r.map((o,u)=>{let l=24+u*i+i*.18,B=i*.64
   </div>
 
   <section class="card mt-4 space-y-4" aria-label="Filtros">
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Áreas">
-      ${Yr.map(q=>Vt(q,{botao:!0,pressionado:a.area.includes(q)}))}
-    </div>
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">${mfMultiHtml("selecao","Sele\xE7\xE3o","Todas",!1)}${mfMultiHtml("prova","Provas","Todas")}${mfMultiHtml("ano","Ano","Todos")}${mfMultiHtml("sub","Sub\xE1rea","Todas")}${mfMultiHtml("foco","Foco","Todos")}</div>
     <div id="arv-sub"></div>
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">${mfMultiHtml("selecao","Sele\xE7\xE3o","Todas",!1)}${mfMultiHtml("prova","Provas","Todas")}${mfMultiHtml("ano","Ano","Todos")}</div>
     <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
       ${s?"":OA.map(([q,Q])=>O`<label class="inline-flex items-center gap-2"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 accent-brand" data-status="${q}" ${a.status.includes(q)?ot("checked"):""}>${Q}</label>`)}
       <label class="inline-flex items-center gap-2"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 accent-brand" id="f-anul" ${a.incluirAnuladas?ot("checked"):""}>Incluir anuladas</label>
@@ -8256,7 +8455,7 @@ function NA(r){let s=r.length,i=512/s,a=r.map((o,u)=>{let l=24+u*i+i*.18,B=i*.64
     </div>
   </section>
 
-  <div id="resultado" class="mt-4">${Wi(4)}</div>`);let m=q=>r.querySelector(q),ms={},selTodas=()=>u?u.selecoes:["R1","R+","Prova de T\xEDtulo","Autoral"],provasSel=()=>(u?u.provas:[]).filter(w=>(!a.selecao.length||a.selecao.includes(w.selecao))&&(w.selecao!=="Autoral"||a.selecao.includes("Autoral"))),opcoes={selecao:()=>selTodas().map(x=>({v:x,t:x,n:(u?u.provas:[]).filter(w=>w.selecao===x).reduce((w,y)=>w+y.total,0)})),prova:()=>provasSel().map(w=>({v:w.id,t:`${w.instituicao} ${mfAno(w)}${w.rotulo?" \xB7 "+w.rotulo:""}`,n:w.total})),ano:()=>[...new Set(provasSel().map(w=>w.ano))].sort((w,y)=>y-w).map(w=>({v:String(w),t:String(w)})),sub:()=>Bh(a.area,[]).subareas.map(w=>({v:w,t:w})),foco:()=>Bh(a.area,a.subarea).focos.map(w=>({v:w,t:w}))},chave={selecao:"selecao",prova:"provaId",ano:"ano",sub:"subarea",foco:"foco"},podar=()=>{u&&(a.provaId=a.provaId.filter(w=>opcoes.prova().some(y=>y.v===w)),a.ano=a.ano.filter(w=>opcoes.ano().some(y=>y.v===String(w)))),a.subarea=a.subarea.filter(w=>opcoes.sub().some(y=>y.v===w)),a.foco=a.foco.filter(w=>opcoes.foco().some(y=>y.v===w))};for(let[id,vz,un]of[["selecao","Todas","sele\xE7\xF5es"],["prova","Todas","provas"],["ano","Todos","anos"],["sub","Todas","sub\xE1reas"],["foco","Todos","focos"]])ms[id]=mfMulti({raiz:r,id,opcoes:opcoes[id],selecionadas:()=>a[chave[id]],vazio:vz,unidade:un,aoMudar:q=>{a[chave[id]]=q,podar(),Object.values(ms).forEach(w=>w.atualizar()),o=1,A()}});var arvC=mfArvore({raiz:r,a,aoMudar:()=>{o=1,A()}});function v(){podar(),Object.values(ms).forEach(q=>q.atualizar()),arvC&&arvC.atualizar()}function _(){v()}async function A(){let q=m("#resultado");history.replaceState(null,"",p());try{let Q=await ge("listarQuestoes",{filtro:d(),pagina:o,tamanho:zv,facetas:!u});Q.facetas&&(u=Q.facetas,_()),l=Q.total;let w=Math.max(1,Math.ceil(l/zv));if(o>w)return o=w,A();m("#contagem").textContent=l?`${Gt(l,"quest\xE3o","quest\xF5es")} encontrada${l===1?"":"s"}`:"Nenhuma quest\xE3o encontrada",Q.itens.length?q.innerHTML=String(O`
+  <div id="resultado" class="mt-4">${Wi(4)}</div>`);let m=q=>r.querySelector(q),ms={},selTodas=()=>u?u.selecoes:["R1","R+","Prova de T\xEDtulo","Autoral"],provasSel=()=>(u?u.provas:[]).filter(w=>(!a.selecao.length||a.selecao.includes(w.selecao))&&(w.selecao!=="Autoral"||a.selecao.includes("Autoral"))),opcoes={selecao:()=>selTodas().map(x=>({v:x,t:x,n:(u?u.provas:[]).filter(w=>w.selecao===x).reduce((w,y)=>w+y.total,0)})),prova:()=>provasSel().map(w=>({v:w.id,t:`${w.instituicao} ${mfAno(w)}${w.rotulo?" \xB7 "+w.rotulo:""}`,n:w.total})),ano:()=>[...new Set(provasSel().map(w=>w.ano))].sort((w,y)=>y-w).map(w=>({v:String(w),t:String(w)}))},chave={selecao:"selecao",prova:"provaId",ano:"ano"},podar=()=>{u&&(a.provaId=a.provaId.filter(w=>opcoes.prova().some(y=>y.v===w)),a.ano=a.ano.filter(w=>opcoes.ano().some(y=>y.v===String(w))))};for(let[id,vz,un]of[["selecao","Todas","sele\xE7\xF5es"],["prova","Todas","provas"],["ano","Todos","anos"]])ms[id]=mfMulti({raiz:r,id,opcoes:opcoes[id],selecionadas:()=>a[chave[id]],vazio:vz,unidade:un,aoMudar:q=>{a[chave[id]]=q,podar(),Object.values(ms).forEach(w=>w.atualizar()),o=1,A()}});var arvC=mfArvore({raiz:r,a,aoMudar:()=>{o=1,A()}});function v(){podar(),Object.values(ms).forEach(q=>q.atualizar()),arvC&&arvC.atualizar()}function _(){v()}async function A(){let q=m("#resultado");history.replaceState(null,"",p());try{let Q=await ge("listarQuestoes",{filtro:d(),pagina:o,tamanho:zv,facetas:!u});Q.facetas&&(u=Q.facetas,_()),l=Q.total;let w=Math.max(1,Math.ceil(l/zv));if(o>w)return o=w,A();m("#contagem").textContent=l?`${Gt(l,"quest\xE3o","quest\xF5es")} encontrada${l===1?"":"s"}`:"Nenhuma quest\xE3o encontrada",Q.itens.length?q.innerHTML=String(O`
         <ul class="space-y-2">${Q.itens.map(y=>{let g=Ee.prefs.ocultarFoco!==!1&&y.status==="nova";return O`<li><button type="button" data-abrir="${y.id}" class="card flex w-full items-center gap-3 p-4 text-left transition-colors hover:border-brand dark:hover:border-sky-400">
             <span class="shrink-0">${PA(y.anulada?"anulada":y.status)}</span>
             <span class="min-w-0 flex-1">
@@ -8398,7 +8597,7 @@ function mfSecaoTrilhasLink(minhas){
   return O`<section class="mt-8" aria-label="Trilhas abertas por link"><h2 class="h2 mb-3">Trilhas que abri por link</h2><ul class="grid gap-3 md:grid-cols-2">${l.map(t=>O`<li class="card flex flex-col gap-3" data-trilha-link="${t.token}"><h3 class="font-semibold">${t.nome}</h3>
     <div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs"><span class="font-semibold">${t.fim?"Concluída":`${t.feitas} de ${t.n} respondidas`}</span></div>${mfBarraProgresso(t.feitas,t.n)}</div>
     <div class="mt-auto"><a class="btn btn-primary btn-sm" href="#/publica/${t.token}/${mfSlug(t.nome)}"><i data-lucide="play" class="h-4 w-4" aria-hidden="true"></i>${t.fim?"Ver de novo":"Continuar"}</a></div></li>`)}</ul></section>`;
-}function GA(r){let e=[];(r.area||[]).forEach(n=>e.push(Vt(n)));let t=[];return r.ids&&r.ids.length&&t.push(`${r.ids.length} quest\xF5es escolhidas na trilha original`),r.subarea&&r.subarea.length&&t.push(r.subarea.join(", ")),r.foco&&r.foco.length&&t.push(r.foco.join(", ")),r.selecao&&r.selecao.length&&t.push(r.selecao.join(", ")),r.provaId&&r.provaId.length&&t.push("prova "+r.provaId.join(", ")),r.ano&&r.ano.length&&t.push("ano "+r.ano.join(", ")),r.status&&r.status.length&&t.push(r.status.map(n=>({nao_respondidas:"n\xE3o respondidas",erradas:"erradas",certas:"certas",favoritas:"favoritas",revisar:"revisar"})[n]||n).join(" + ")),O`${e}${t.length?O`<span class="muted text-xs">${t.join(" \xB7 ")}</span>`:e.length?"":O`<span class="muted text-xs">Todas as questões</span>`}`}async function qA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarTrilhas"),ge("listarSessoes",{tipo:"trilha",limite:15})]);r.innerHTML=String(O`
+}function GA(r){let e=[];(r.area||[]).forEach(n=>e.push(Vt(n)));let t=[];return r.ids&&r.ids.length&&t.push(`${r.ids.length} quest\xF5es escolhidas na trilha original`),r.subarea&&r.subarea.length&&t.push(r.subarea.join(", ")),r.foco&&r.foco.length&&t.push(r.foco.join(", ")),r.arvore&&r.arvore.length&&t.push(r.arvore.map(k=>k.replace(/^=/,"").split(" \u203A ").slice(-2).join(" \u203A ")).join(", ")),r.selecao&&r.selecao.length&&t.push(r.selecao.join(", ")),r.provaId&&r.provaId.length&&t.push("prova "+r.provaId.join(", ")),r.ano&&r.ano.length&&t.push("ano "+r.ano.join(", ")),r.status&&r.status.length&&t.push(r.status.map(n=>({nao_respondidas:"n\xE3o respondidas",erradas:"erradas",certas:"certas",favoritas:"favoritas",revisar:"revisar"})[n]||n).join(" + ")),O`${e}${t.length?O`<span class="muted text-xs">${t.join(" \xB7 ")}</span>`:e.length?"":O`<span class="muted text-xs">Todas as questões</span>`}`}async function qA(r,{navegar:e}){let[t,n]=await Promise.all([ge("listarTrilhas"),ge("listarSessoes",{tipo:"trilha",limite:15})]);r.innerHTML=String(O`
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div><h1 class="h1">Trilhas</h1></div>
     <a href="#/questoes" class="btn btn-outline btn-sm"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Nova trilha a partir de filtros</a>
