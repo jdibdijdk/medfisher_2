@@ -2369,6 +2369,12 @@ function linhaPorId_(aba, id) {
 }
 
 /** Foco válido na taxonomia (inclui Medicina Básica). */
+function focoOuSubErro_(area, sub) {
+  var a = tax_().areas.filter(function (x) { return x.nome === area; })[0];
+  if (!a) return 'Área inválida: "' + area + '"';
+  if (!a.subareas.some(function (x) { return x.nome === sub; })) return 'Subárea "' + sub + '" não existe em "' + area + '"';
+  return null;
+}
 function erroTaxAula_(area, sub, foco) {
   var a = tax_().areas.filter(function (x) { return x.nome === area; })[0];
   if (!a) return 'Área inválida: "' + area + '"';
@@ -3276,11 +3282,11 @@ function temaNormalizar_(doc, rel) {
   if (doc.versao_schema && String(doc.versao_schema) !== 'tema-1.0') rel.avisos.push('versao_schema "' + doc.versao_schema + '" não é a "tema-1.0"; tentei ler mesmo assim.');
 
   var focos = Array.isArray(t.focos) ? t.focos : [];
-  if (!focos.length) rel.erros.push('Informe ao menos um foco em tema.focos (área, subárea e foco do MedOS).');
+  if (!focos.length) rel.erros.push('Informe ao menos um foco em tema.focos (área, subárea e foco do MedOS; o foco pode ficar vazio para ligar à subárea inteira).');
   focos.forEach(function (f, i) {
     if (typeof f === 'string') { var pp = f.split('|'); f = { area: pp[0], subarea: pp[1], foco: pp[2] }; }
     f = f || {};
-    var e = erroTaxAula_(tTxt_(f.area), tTxt_(f.subarea), tTxt_(f.foco));
+    var e = tTxt_(f.foco) ? erroTaxAula_(tTxt_(f.area), tTxt_(f.subarea), tTxt_(f.foco)) : (tTxt_(f.subarea) ? focoOuSubErro_(tTxt_(f.area), tTxt_(f.subarea)) : 'informe ao menos a subárea');
     if (e) rel.erros.push('Foco ' + (i + 1) + ': ' + e);
     else out.focos.push({ area: tTxt_(f.area), subarea: tTxt_(f.subarea), foco: tTxt_(f.foco) });
   });
@@ -3460,9 +3466,8 @@ function temaObter_(u, p) {
   var excl = {}; (t.finais.excluidas || []).forEach(function (x) { excl[x] = 1; });
   function pega(q) { if (!vistos[q] && !excl[q] && map[q] !== undefined) { vistos[q] = 1; ids.push(q); } }
   Object.keys(mapa).forEach(pega); (t.finais.extras || []).forEach(pega);
-  var chaves = {}; t.focos.forEach(function (f) { chaves[f.area + '|' + f.subarea + '|' + f.foco] = 1; });
-  var daFoco = 0, cm = temaCaminhos_(t), basesTema = t.focos.map(function (f) { return [f.area, f.subarea, f.foco].concat(cm.base).join(SEP_ARV); });
-  var caminhosSec = t.secoes.map(function (s) { return { id: s.id, chaves: t.focos.map(function (f) { return f.area + SEP_ARV + f.subarea + SEP_ARV + f.foco + SEP_ARV + cm.porSecao[s.id].join(SEP_ARV); }) }; });
+  var daFoco = 0, cm = temaCaminhos_(t), basesTema = t.focos.map(function (f) { return ligaChave_(f).concat(cm.base).join(SEP_ARV); });
+  var caminhosSec = t.secoes.map(function (s) { return { id: s.id, chaves: t.focos.map(function (f) { return ligaChave_(f).concat(cm.porSecao[s.id]).join(SEP_ARV); }) }; });
   // Questão do foco que já tem subtema só entra se estiver dentro do caminho deste tema; as sem subtema continuam entrando.
   function doTema(l) { if (!l[I_SUBT]) return true; var k = chaveArvore_(l); return basesTema.some(function (b) { return k === b || k.indexOf(b + SEP_ARV) === 0; }) || caminhosSec.some(function (c) { return c.chaves.some(function (ch) { return k === ch || k.indexOf(ch + SEP_ARV) === 0; }); }); }
   // Subtema (seção) mais profundo que contém a questão.
@@ -3472,7 +3477,7 @@ function temaObter_(u, p) {
     caminhosSec.forEach(function (c) { c.chaves.forEach(function (ch) { if ((k === ch || k.indexOf(ch + SEP_ARV) === 0) && ch.length > tam) { tam = ch.length; melhor = c.id; } }); });
     return melhor;
   }
-  idx.forEach(function (q) { if (chaves[q[I_AREA] + '|' + q[I_SUB] + '|' + q[I_FOCO]] && !vistos[q[I_ID]] && doTema(q)) { daFoco++; if (ids.length < 300) pega(q[I_ID]); } });
+  idx.forEach(function (q) { if (t.focos.some(function (f) { return ligaCasa_(f, q[I_AREA], q[I_SUB], q[I_FOCO]); }) && !vistos[q[I_ID]] && doTema(q)) { daFoco++; if (ids.length < 300) pega(q[I_ID]); } });
   var excluidas = t.finais.excluidas && temaPoder_(u) ? t.finais.excluidas.filter(function (q) { return map[q] !== undefined; }).map(function (q) { var l = idx[map[q]]; return { id: q, instituicao: l[I_INST], ano: l[I_ANO], numero: l[I_NUM] }; }) : [];
   var finais = ids.slice(0, 300).map(function (q) {
     var l = idx[map[q]], r = est[q], inc = q in mapa;
@@ -3482,7 +3487,7 @@ function temaObter_(u, p) {
   var citadas = {}; (t.aulas || []).forEach(function (a) { if (a.aulaId) citadas[a.aulaId] = 1; });
   var cursos = {}; lerTudo_('Cursos').forEach(function (r) { cursos[String(r[0])] = String(r[1]); });
   var vistosG = {}, aulasFoco = [];
-  lerTudo_('Aulas').map(aulaDeLinha_).filter(function (a) { return !citadas[a.id] && t.focos.some(function (f) { return f.area === a.area && f.subarea === a.subarea && f.foco === a.foco; }); })
+  lerTudo_('Aulas').map(aulaDeLinha_).filter(function (a) { return !citadas[a.id] && t.focos.some(function (f) { return ligaCasa_(f, a.area, a.subarea, a.foco); }); })
     .sort(function (x, y) { return (x.ordem || 0) - (y.ordem || 0); })
     .forEach(function (a) { var g = a.grupo ? 'g:' + a.grupo : 'a:' + a.id; if (vistosG[g]) { vistosG[g].partes++; return; } vistosG[g] = { id: a.id, titulo: a.grupo || a.titulo, tipo: a.tipo, flash: a.flash, curso: cursos[a.cursoId] || '', foco: a.foco, partes: 1 }; aulasFoco.push(vistosG[g]); });
   return { id: t.id, numero: t.numero, titulo: t.titulo, subtitulo: t.subtitulo, disciplina: disc, focos: t.focos, aulasFoco: aulasFoco, caminho: t.finais.caminhoRaiz ? [] : (t.finais.caminho && t.finais.caminho.length ? t.finais.caminho : [t.titulo]), refs: t.refs, aulas: t.aulas, secoes: secoes, lidas: Object.keys(lidas), cartoes: rev,
@@ -3494,8 +3499,8 @@ function temaProgresso_(u, p) {
   var t = temaPorId_(str_(p.id)), c = temaCartoes_(u, [t]), est = estadoUsuario_(u).r, out = {}, mapa = jsonOr_(t.mapaq, {}), cart = {};
   Object.keys(c).forEach(function (k) { var x = c[k]; cart[k.split('|').slice(1).join('|')] = { acertos: x.acertos, erros: x.erros, r: Math.round(x.r * 100), vencido: x.vencido, due: x.due, ult: x.ult }; });
   Object.keys(mapa).concat(t.finais.extras || []).forEach(function (q) { if (est[q]) out[q] = est[q][1]; });
-  var idx = indice_(), chaves = {}; t.focos.forEach(function (f) { chaves[f.area + '|' + f.subarea + '|' + f.foco] = 1; });
-  idx.forEach(function (q) { if (chaves[q[I_AREA] + '|' + q[I_SUB] + '|' + q[I_FOCO]] && est[q[I_ID]]) out[q[I_ID]] = est[q[I_ID]][1]; });
+  var idx = indice_();
+  idx.forEach(function (q) { if (t.focos.some(function (f) { return ligaCasa_(f, q[I_AREA], q[I_SUB], q[I_FOCO]); }) && est[q[I_ID]]) out[q[I_ID]] = est[q[I_ID]][1]; });
   return { cartoes: cart, estados: out };
 }
 
@@ -3774,11 +3779,11 @@ function temasDaQuestao_(u, p) {
   if (pos === undefined) throw erro_('Questão não encontrada.');
   var q = idx[pos], k = chaveArvore_(q), est = estadoUsuario_(u).r, out = [];
   temasTodos_().forEach(function (t) {
-    if (!t.focos.some(function (f) { return f.area === q[I_AREA] && f.subarea === q[I_SUB] && f.foco === q[I_FOCO]; })) return;
+    if (!t.focos.some(function (f) { return ligaCasa_(f, q[I_AREA], q[I_SUB], q[I_FOCO]); })) return;
     var cm = temaCaminhos_(t), melhor = null, tam = -1;
     t.secoes.forEach(function (s) {
       t.focos.forEach(function (f) {
-        var ch = [f.area, f.subarea, f.foco].concat(cm.porSecao[s.id]).join(SEP_ARV);
+        var ch = ligaChave_(f).concat(cm.porSecao[s.id]).join(SEP_ARV);
         if ((k === ch || k.indexOf(ch + SEP_ARV) === 0) && ch.length > tam) { tam = ch.length; melhor = s; }
       });
     });
@@ -3794,6 +3799,9 @@ function temasDaQuestao_(u, p) {
   return { temas: out, subfoco: q[I_SUBT] ? q[I_SUBT].split(SEP_ARV) : [], respondidas: tot, erradas: err };
 }
 
+/** O item ligado (foco, ou subárea inteira quando foco vazio) cobre esta questão/aula? */
+function ligaCasa_(f, area, sub, foco) { return f.area === area && f.subarea === sub && (!f.foco || f.foco === foco); }
+function ligaChave_(f) { return [f.area, f.subarea, f.foco].filter(function (x) { return x; }); }
 /** Focos ligados às disciplinas (Config "discFocos": {disciplinaId: [{area, subarea, foco}]}). */
 function discFocos_() {
   var d = lerTudo_('Config');
@@ -3819,8 +3827,9 @@ function focosValidos_(lista, livre) {
 /** Liga (ou troca) os focos de um tema. Pelo menos um. p.caminho (opcional) muda o caminho do tema abaixo do foco. */
 function temaDefinirFocos_(u, p) {
   exigirPoder_(u, 'temas');
-  var id = str_(p.id), focos = focosValidos_(p.focos);
-  if (!focos.length) throw erro_('O tema precisa de pelo menos um foco.');
+  var id = str_(p.id), focos = focosValidos_(p.focos, true);
+  if (!focos.length) throw erro_('O tema precisa de pelo menos um foco ou subárea.');
+  if (focos.some(function (f) { return !f.subarea; })) throw erro_('O tema pode ser ligado a um foco ou a uma subárea, não a uma área inteira.');
   return comLock_(function () {
     var d = lerTudo_('Temas'), i;
     for (i = 0; i < d.length; i++) if (String(d[i][0]) === id) break;
@@ -6380,7 +6389,7 @@ var mfTemaLimpar = () => {};
 /** Janela "Ligar a um foco": escolhe Área › Subárea › Foco (ou cria na hora) e devolve {area, subarea, foco}. */
 async function mfEscolherFoco(titulo, livre) {
   let esc = null;
-  const nivel = livre ? O`<div class="mb-3"><label class="label" for="t-nivel">Ligar a</label><select id="t-nivel" name="nivel" class="input"><option value="foco">Um foco</option><option value="subarea">A subárea inteira</option><option value="area">A área inteira</option></select><p class="muted mt-1 text-xs">Subárea ou área: vale para todos os focos dentro dela.</p></div>` : "";
+  const nivel = livre ? O`<div class="mb-3"><label class="label" for="t-nivel">Ligar a</label><select id="t-nivel" name="nivel" class="input"><option value="foco">Um foco</option><option value="subarea">A subárea inteira</option>${livre === "tema" ? "" : O`<option value="area">A área inteira</option>`}</select><p class="muted mt-1 text-xs">Subárea${livre === "tema" ? "" : " ou área"}: vale para todos os focos dentro dela.</p></div>` : "";
   await mfModalTax({ titulo, corpo: O`${nivel}${mfCamposTax({})}`, confirmar: "Ligar", onSubmit: async st => {
     if (livre && st.nivel && st.nivel !== "foco") { if (st.subarea === "__nova__") throw new Error("Escolha uma subárea que já existe."); esc = { area: st.area, subarea: st.nivel === "subarea" ? st.subarea : "", foco: "" }; return; }
     st = await mfResolverFoco(st); esc = { area: st.area, subarea: st.subarea, foco: st.foco }; } }, {});
@@ -6399,7 +6408,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
   const c = { bi: 0, gal: [], sid: "" };
   const lidaveis = d.secoes.filter(s => s.lida !== false);   // agrupadores (só título) não têm "Leu?"
   const chaveArv = s => { const m = {}; d.secoes.forEach(x => { m[x.id] = x; }); const cad = []; for (let x = s; x; x = x.pai ? m[x.pai] : null) cad.unshift(x.titulo); return cad; };
-  const treinarHref = s => "#/questoes?arv=" + encodeURIComponent(d.focos.map(f => [f.area, f.subarea, f.foco, ...(d.caminho || [d.titulo]), ...(s ? chaveArv(s) : [])].join(" › ")).join("|"));
+  const treinarHref = s => "#/questoes?arv=" + encodeURIComponent(d.focos.map(f => [f.area, f.subarea, f.foco].filter(Boolean).concat(d.caminho || [d.titulo], s ? chaveArv(s) : []).join(" › ")).join("|"));
   const secHtml = d.secoes.map((s, i) => { c.bi = 0; c.sid = s.id; const nv = Math.min(s.nivel || 0, 5), tag = "h" + Math.min(2 + nv, 6); return `<section class="tm-sec tm-nv${nv}" id="tm-s${i}" data-sec="${Qi(s.id)}"><${tag} class="tm-h2 tm-h-nv${nv}"><span class="tm-n">${Qi(s.n)}</span><span>${mfTI(s.titulo)}</span><a class="tm-trein" href="${treinarHref(s)}" title="Treinar com as questões deste subtema e dos que estão dentro dele">Treinar</a>${d.podeEditar ? `<button type="button" class="tm-trein tm-edit" data-sec-edit="${Qi(s.id)}" title="Editar texto, título e subfoco deste trecho">Editar</button>` : ""}</${tag}>${s.sf && s.sf.length ? `<p class="tm-mudo tm-sfc">Questões do subfoco: ${Qi(s.sf.join(" › "))}</p>` : ""}${s.blocos.map(b => mfTBloco(b, d, c)).join("")}<div class="tm-sq" data-sq="${Qi(s.id)}"></div>${s.lida === false ? "" : `<div class="tm-leu" data-leu="${Qi(s.id)}"></div>`}</section>`; }).join("");
   const nome = s => d.secoes.find(x => x.id === s);
   const disc = d.disciplina || {};
@@ -6539,7 +6548,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     const sec = nome(sid); if (!sec) return;
     let opc = [];
     try {
-      const A = (await ge("arvoreSubtemas", { vazios: !0 })).areas, f0 = d.focos[0], ar = A.find(x => x.nome === f0.area), su = ar && ar.filhos.find(x => x.nome === f0.subarea), fo = su && su.filhos.find(x => x.nome === f0.foco);
+      const A = (await ge("arvoreSubtemas", { vazios: !0 })).areas, f0 = d.focos[0], ar = A.find(x => x.nome === f0.area), su = ar && ar.filhos.find(x => x.nome === f0.subarea), fo = f0.foco ? su && su.filhos.find(x => x.nome === f0.foco) : su;
       const ach = (l, pre, nv) => l.forEach(n => { const cam = pre.concat(n.nome); opc.push({ v: cam.join(" \u203A "), t: "\u2003".repeat(nv) + n.nome }); ach(n.filhos, cam, nv + 1); });
       fo && ach(fo.filhos, [], 0);
     } catch {}
@@ -6566,7 +6575,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       try {
         let novos = d.focos.slice();
         if (fa.dataset.focoRem !== undefined) novos.splice(Number(fa.dataset.focoRem), 1);
-        else { const f = await mfEscolherFoco("Ligar o tema a outro foco"); if (!f) return; novos.push(f); }
+        else { const f = await mfEscolherFoco("Ligar o tema a um foco ou subárea", "tema"); if (!f) return; novos.push(f); }
         await ge("temaDefinirFocos", { id: d.id, focos: novos }); be("Focos do tema atualizados.", "ok", 2500); location.reload();
       } catch (x) { be(x.message, "erro", 5000); }
       return;
