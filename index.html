@@ -404,7 +404,11 @@ var ACOES = {
   disciplinaSalvar: disciplinaSalvar_,
   temaImportar: temaImportar_,
   temaSalvar: temaSalvar_,
-  temaFocos: temaFocos_
+  temaFocos: temaFocos_,
+  temaDefinirSecao: temaDefinirSecao_,
+  temaExcluirQuestao: temaExcluirQuestao_,
+  temaEditarBloco: temaEditarBloco_,
+  temasDaQuestao: temasDaQuestao_
 };
 
 // ───────────────────────────── Utilidades de planilha ─────────────────────────────
@@ -3239,7 +3243,7 @@ function temaNums_(t) {
 function temaCaminhos_(t) {
   var base = t.finais.caminhoRaiz ? [] : (t.finais.caminho && t.finais.caminho.length ? t.finais.caminho : [t.titulo]), por = {}, tit = {};
   t.secoes.forEach(function (s) { tit[s.id] = s; });
-  function cam(s) { if (por[s.id]) return por[s.id]; var pai = s.pai && tit[s.pai]; return (por[s.id] = (pai ? cam(pai) : base).concat([s.titulo])); }
+  function cam(s) { if (por[s.id]) return por[s.id]; if (s.sf && s.sf.length) return (por[s.id] = s.sf.slice()); var pai = s.pai && tit[s.pai]; return (por[s.id] = (pai ? cam(pai) : base).concat([s.titulo])); }
   t.secoes.forEach(cam);
   return { base: base, porSecao: por };
 }
@@ -3382,6 +3386,7 @@ function temaNormalizar_(doc, rel) {
     if (!tTxt_(s.titulo)) rel.erros.push(ctx + ': falta o "titulo".');
     if (!blocos.length && !subs.length) rel.erros.push(ctx + ': seção sem blocos (e sem "subsecoes").');
     var o = { id: sid, titulo: tTxt_(s.titulo, 200), nivel: nivel, pai: pai ? pai.id : '', blocos: blocos };
+    if (s.subfoco !== undefined && s.subfoco !== null && s.subfoco !== '') { var sfp = subtemaCaminho_(s.subfoco); if (sfp.erro) rel.erros.push(ctx + ': subfoco: ' + sfp.erro); else if (sfp.ok.length) o.sf = sfp.ok; }
     out.secoes.push(o);
     subs.slice(0, 60).forEach(function (x, k) { secao(x, k, o, nivel + 1); });
   }
@@ -3440,7 +3445,7 @@ function temaObter_(u, p) {
   var t = temaPorId_(str_(p.id)), disc = lerTudo_('Disciplinas').filter(function (r) { return String(r[0]) === t.disciplinaId; }).map(disciplinaDeLinha_)[0] || { id: '', nome: '' };
   var cont = temaSecoesConteudo_(t.id), mapa = jsonOr_(t.mapaq, {});
   var nums = temaNums_(t);
-  var secoes = t.secoes.map(function (s) { return { id: s.id, titulo: s.titulo, n: nums[s.id], nivel: s.nivel || 0, pai: s.pai || '', lida: temaSecaoLida_(s), blocos: cont[s.id] || [] }; });
+  var secoes = t.secoes.map(function (s) { return { id: s.id, titulo: s.titulo, n: nums[s.id], nivel: s.nivel || 0, pai: s.pai || '', lida: temaSecaoLida_(s), sf: s.sf || [], blocos: cont[s.id] || [] }; });
   var cart = temaCartoes_(u, [t]), lidas = {}, rev = {};
   lerTudo_('TemaLeitura').forEach(function (r) { if (String(r[0]) === u && String(r[1]) === t.id && String(r[4] || 'leitura') === 'leitura') lidas[String(r[2])] = 1; });
   secoes.forEach(function (s) { var c = cart[t.id + '|' + s.id]; if (c) rev[s.id] = { acertos: c.acertos, erros: c.erros, r: Math.round(c.r * 100), vencido: c.vencido, due: c.due, ult: c.ult }; });
@@ -3449,13 +3454,14 @@ function temaObter_(u, p) {
   });
   // Questões do fim: as ligadas ao tema (blocos e lista final) mais as dos focos do tema.
   var idx = indice_(), map = idMap_(), ids = [], vistos = {}, est = estadoUsuario_(u).r;
-  function pega(q) { if (!vistos[q] && map[q] !== undefined) { vistos[q] = 1; ids.push(q); } }
+  var excl = {}; (t.finais.excluidas || []).forEach(function (x) { excl[x] = 1; });
+  function pega(q) { if (!vistos[q] && !excl[q] && map[q] !== undefined) { vistos[q] = 1; ids.push(q); } }
   Object.keys(mapa).forEach(pega); (t.finais.extras || []).forEach(pega);
   var chaves = {}; t.focos.forEach(function (f) { chaves[f.area + '|' + f.subarea + '|' + f.foco] = 1; });
   var daFoco = 0, cm = temaCaminhos_(t), basesTema = t.focos.map(function (f) { return [f.area, f.subarea, f.foco].concat(cm.base).join(SEP_ARV); });
   var caminhosSec = t.secoes.map(function (s) { return { id: s.id, chaves: t.focos.map(function (f) { return f.area + SEP_ARV + f.subarea + SEP_ARV + f.foco + SEP_ARV + cm.porSecao[s.id].join(SEP_ARV); }) }; });
   // Questão do foco que já tem subtema só entra se estiver dentro do caminho deste tema; as sem subtema continuam entrando.
-  function doTema(l) { if (!l[I_SUBT]) return true; var k = chaveArvore_(l); return basesTema.some(function (b) { return k === b || k.indexOf(b + SEP_ARV) === 0; }); }
+  function doTema(l) { if (!l[I_SUBT]) return true; var k = chaveArvore_(l); return basesTema.some(function (b) { return k === b || k.indexOf(b + SEP_ARV) === 0; }) || caminhosSec.some(function (c) { return c.chaves.some(function (ch) { return k === ch || k.indexOf(ch + SEP_ARV) === 0; }); }); }
   // Subtema (seção) mais profundo que contém a questão.
   function secaoDe(l) {
     if (!l[I_SUBT]) return '';
@@ -3464,12 +3470,13 @@ function temaObter_(u, p) {
     return melhor;
   }
   idx.forEach(function (q) { if (chaves[q[I_AREA] + '|' + q[I_SUB] + '|' + q[I_FOCO]] && !vistos[q[I_ID]] && doTema(q)) { daFoco++; if (ids.length < 300) pega(q[I_ID]); } });
+  var excluidas = t.finais.excluidas && temaPoder_(u) ? t.finais.excluidas.filter(function (q) { return map[q] !== undefined; }).map(function (q) { var l = idx[map[q]]; return { id: q, instituicao: l[I_INST], ano: l[I_ANO], numero: l[I_NUM] }; }) : [];
   var finais = ids.slice(0, 300).map(function (q) {
     var l = idx[map[q]], r = est[q], inc = q in mapa;
     return { id: q, instituicao: l[I_INST], ano: l[I_ANO], numero: l[I_NUM], foco: l[I_FOCO], anulada: !!l[I_ANUL], secaoId: mapa[q] || secaoDe(l), c: r ? r[1] : null };
   });
   return { id: t.id, numero: t.numero, titulo: t.titulo, subtitulo: t.subtitulo, disciplina: disc, focos: t.focos, caminho: t.finais.caminhoRaiz ? [] : (t.finais.caminho && t.finais.caminho.length ? t.finais.caminho : [t.titulo]), refs: t.refs, aulas: t.aulas, secoes: secoes, lidas: Object.keys(lidas), cartoes: rev,
-    grifos: grifos, finais: finais, quantidadeFinal: t.finais.quantidade || 20, podeEditar: temaPoder_(u), atualizadoEm: t.atualizadoEm, pontos: { leitura: TEMA_PTS_LEITURA, revisao: TEMA_PTS_REVISAO } };
+    grifos: grifos, finais: finais, excluidas: excluidas, quantidadeFinal: t.finais.quantidade || 20, podeEditar: temaPoder_(u), atualizadoEm: t.atualizadoEm, pontos: { leitura: TEMA_PTS_LEITURA, revisao: TEMA_PTS_REVISAO } };
 }
 
 /** Só o que muda com o uso: cartões FSRS e o estado (certa/errada) das questões do tema. */
@@ -3658,7 +3665,7 @@ function temaImportar_(u, p) {
       apagarLinhas_('Temas', function (r) { return String(r[0]) === subst; });
       apagarLinhas_('TemaPartes', function (r) { return String(r[0]) === subst; });
     }
-    var meta = tema.secoes.map(function (s) { return { id: s.id, titulo: s.titulo, nivel: s.nivel || 0, pai: s.pai || '', c: s.blocos.length ? 1 : 0 }; });
+    var meta = tema.secoes.map(function (s) { var m = { id: s.id, titulo: s.titulo, nivel: s.nivel || 0, pai: s.pai || '', c: s.blocos.length ? 1 : 0 }; if (s.sf && s.sf.length) m.sf = s.sf; return m; });
     var cols = [id, discId, numero, tema.titulo, tema.subtitulo, JSON.stringify(tema.focos), JSON.stringify(tema.refs), JSON.stringify(tema.aulas), JSON.stringify(meta), mapaJs, JSON.stringify(tema.finais), criado, agora, criador];
     for (var c = 5; c <= 8; c++) if (String(cols[c]).length > MAX_CELULA) throw erro_('Tema grande demais (metadados).');
     anexar_(sh_('Temas'), [cols]);
@@ -3691,6 +3698,85 @@ function temaSalvar_(u, p) {
     sh_('Temas').getRange(i + 2, 1, 1, r.length).setValues([r]);
     return { id: id, numero: numero };
   });
+}
+
+/** Admin/editor: liga uma seção do tema a um subfoco (caminho abaixo do foco do tema) e/ou renomeia a seção. caminho [] volta ao automático. */
+function temaDefinirSecao_(u, p) {
+  exigirPoder_(u, 'temas');
+  var id = str_(p.id), sid = str_(p.secaoId);
+  return comLock_(function () {
+    var d = lerTudo_('Temas'), i;
+    for (i = 0; i < d.length; i++) if (String(d[i][0]) === id) break;
+    if (i >= d.length) throw erro_('Tema não encontrado.');
+    var meta = jsonOr_(d[i][8], []), s = meta.filter(function (x) { return x.id === sid; })[0];
+    if (!s) throw erro_('Seção não encontrada.');
+    if (p.caminho !== undefined) { var c = subtemaCaminho_(p.caminho); if (c.erro) throw erro_(c.erro); if (c.ok.length) s.sf = c.ok; else delete s.sf; }
+    if (p.titulo !== undefined) { var nt = tTxt_(p.titulo, 200); if (!nt) throw erro_('O título não pode ficar vazio.'); s.titulo = nt; }
+    var r = d[i].slice(); r[8] = JSON.stringify(meta); r[12] = agora_();
+    sh_('Temas').getRange(i + 2, 1, 1, r.length).setValues([r]);
+    return { ok: true, sf: s.sf || [], titulo: s.titulo };
+  });
+}
+/** Admin/editor: tira (ou devolve) uma questão do carrossel do tema. */
+function temaExcluirQuestao_(u, p) {
+  exigirPoder_(u, 'temas');
+  var id = str_(p.id), qid = str_(p.questaoId), excluir = p.excluir !== false;
+  return comLock_(function () {
+    var d = lerTudo_('Temas'), i;
+    for (i = 0; i < d.length; i++) if (String(d[i][0]) === id) break;
+    if (i >= d.length) throw erro_('Tema não encontrado.');
+    var fin = jsonOr_(d[i][10], {}), l = (fin.excluidas || []).filter(function (x) { return x !== qid; });
+    if (excluir) l.push(qid);
+    if (l.length > 500) throw erro_('Exclusões demais neste tema.');
+    if (l.length) fin.excluidas = l; else delete fin.excluidas;
+    var r = d[i].slice(); r[10] = JSON.stringify(fin); r[12] = agora_();
+    sh_('Temas').getRange(i + 2, 1, 1, r.length).setValues([r]);
+    return { ok: true, excluidas: l.length };
+  });
+}
+/** Admin/editor: troca o texto de um bloco de texto/lista simples/box clínico de uma seção. */
+function temaEditarBloco_(u, p) {
+  exigirPoder_(u, 'temas');
+  var id = str_(p.id), sid = str_(p.secaoId), k = Math.floor(Number(p.bloco)), texto = tTxt_(p.texto, 30000);
+  if (!texto) throw erro_('O texto não pode ficar vazio.');
+  return comLock_(function () {
+    var cont = temaSecoesConteudo_(id), bl = cont[sid];
+    if (!bl || !bl[k]) throw erro_('Bloco não encontrado.');
+    var b = bl[k];
+    if (b.tipo === 'texto' || b.tipo === 'box_clinico') b.texto = texto;
+    else if (b.tipo === 'lista') b.itens = texto.split(/\\r?\\n/).map(function (x) { return x.replace(/^\\s*(?:[-•*]|\\d+[.)])\\s*/, '').trim(); }).filter(function (x) { return x; });
+    else throw erro_('Este tipo de bloco não é editável por aqui.');
+    apagarLinhas_('TemaPartes', function (r) { return String(r[0]) === id && String(r[1]) === sid; });
+    temaGravarPartes_(id, [{ id: sid, blocos: bl }]);
+    var d = lerTudo_('Temas'), i;
+    for (i = 0; i < d.length; i++) if (String(d[i][0]) === id) { sh_('Temas').getRange(i + 2, 13).setValue(agora_()); break; }
+    return { ok: true, bloco: b };
+  });
+}
+/** Onde estudar o assunto de uma questão: temas que cobrem o foco/subfoco dela, a seção mais específica e o desempenho do usuário no subfoco. */
+function temasDaQuestao_(u, p) {
+  var idx = indice_(), map = idMap_(), pos = map[str_(p.id)];
+  if (pos === undefined) throw erro_('Questão não encontrada.');
+  var q = idx[pos], k = chaveArvore_(q), est = estadoUsuario_(u).r, out = [];
+  temasTodos_().forEach(function (t) {
+    if (!t.focos.some(function (f) { return f.area === q[I_AREA] && f.subarea === q[I_SUB] && f.foco === q[I_FOCO]; })) return;
+    var cm = temaCaminhos_(t), melhor = null, tam = -1;
+    t.secoes.forEach(function (s) {
+      t.focos.forEach(function (f) {
+        var ch = [f.area, f.subarea, f.foco].concat(cm.porSecao[s.id]).join(SEP_ARV);
+        if ((k === ch || k.indexOf(ch + SEP_ARV) === 0) && ch.length > tam) { tam = ch.length; melhor = s; }
+      });
+    });
+    if (!melhor && q[I_SUBT]) return;   // a questão é de outro ramo do foco
+    out.push({ id: t.id, numero: t.numero, titulo: t.titulo, secaoId: melhor ? melhor.id : '', secao: melhor ? melhor.titulo : '', caminho: melhor ? cm.porSecao[melhor.id] : [] });
+  });
+  // desempenho no mesmo subfoco (a questão e as irmãs do mesmo nível da árvore)
+  var base = k, tot = 0, err = 0;
+  idx.forEach(function (l) {
+    var kk = chaveArvore_(l);
+    if (kk === base || kk.indexOf(base + SEP_ARV) === 0) { var r = est[l[I_ID]]; if (r) { tot++; if (r[1] === 0) err++; } }
+  });
+  return { temas: out, subfoco: q[I_SUBT] ? q[I_SUBT].split(SEP_ARV) : [], respondidas: tot, erradas: err };
 }
 
 /** Lista dos focos do MedOS (para colar no pedido à IA). */
@@ -6233,7 +6319,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
   const lidaveis = d.secoes.filter(s => s.lida !== false);   // agrupadores (só título) não têm "Leu?"
   const chaveArv = s => { const m = {}; d.secoes.forEach(x => { m[x.id] = x; }); const cad = []; for (let x = s; x; x = x.pai ? m[x.pai] : null) cad.unshift(x.titulo); return cad; };
   const treinarHref = s => "#/questoes?arv=" + encodeURIComponent(d.focos.map(f => [f.area, f.subarea, f.foco, ...(d.caminho || [d.titulo]), ...(s ? chaveArv(s) : [])].join(" › ")).join("|"));
-  const secHtml = d.secoes.map((s, i) => { c.bi = 0; c.sid = s.id; const nv = Math.min(s.nivel || 0, 5), tag = "h" + Math.min(2 + nv, 6); return `<section class="tm-sec tm-nv${nv}" id="tm-s${i}" data-sec="${Qi(s.id)}"><${tag} class="tm-h2 tm-h-nv${nv}"><span class="tm-n">${Qi(s.n)}</span><span>${mfTI(s.titulo)}</span><a class="tm-trein" href="${treinarHref(s)}" title="Treinar com as questões deste subtema e dos que estão dentro dele">Treinar</a></${tag}>${s.blocos.map(b => mfTBloco(b, d, c)).join("")}${s.lida === false ? "" : `<div class="tm-leu" data-leu="${Qi(s.id)}"></div>`}</section>`; }).join("");
+  const secHtml = d.secoes.map((s, i) => { c.bi = 0; c.sid = s.id; const nv = Math.min(s.nivel || 0, 5), tag = "h" + Math.min(2 + nv, 6); return `<section class="tm-sec tm-nv${nv}" id="tm-s${i}" data-sec="${Qi(s.id)}"><${tag} class="tm-h2 tm-h-nv${nv}"><span class="tm-n">${Qi(s.n)}</span><span>${mfTI(s.titulo)}</span><a class="tm-trein" href="${treinarHref(s)}" title="Treinar com as questões deste subtema e dos que estão dentro dele">Treinar</a>${d.podeEditar ? `<button type="button" class="tm-trein tm-edit" data-sec-edit="${Qi(s.id)}" title="Editar texto, título e subfoco deste trecho">Editar</button>` : ""}</${tag}>${s.sf && s.sf.length ? `<p class="tm-mudo tm-sfc">Questões do subfoco: ${Qi(s.sf.join(" › "))}</p>` : ""}${s.blocos.map(b => mfTBloco(b, d, c)).join("")}<div class="tm-sq" data-sq="${Qi(s.id)}"></div>${s.lida === false ? "" : `<div class="tm-leu" data-leu="${Qi(s.id)}"></div>`}</section>`; }).join("");
   const nome = s => d.secoes.find(x => x.id === s);
   const disc = d.disciplina || {};
   const aulasTema = d.aulas || [];
@@ -6243,6 +6329,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     <div class="tm-main">
       <nav class="tm-crumb" aria-label="Você está em"><a href="#/disciplinas">Disciplinas</a><span aria-hidden="true">›</span><a href="#/disciplinas?d=${encodeURIComponent(disc.id || "")}">${disc.nome || ""}</a></nav>
       <div class="tm-head">
+        <div class="tm-print-cab"><img src="logo-medos.png" alt=""><span>MedOS</span></div>
         <p class="tm-meta"><b>Tema ${d.numero}</b>${d.focos.map(f => O`<span>${mfTFoco(f)}</span>`)}</p>
         <h1 class="tm-title">${d.titulo}</h1>
         ${d.subtitulo ? O`<p class="tm-sub">${d.subtitulo}</p>` : ""}
@@ -6310,6 +6397,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       <div class="tm-tab-s"><table class="tm-desemp"><thead><tr><th>Subtema</th><th>Questões</th><th>Retenção</th><th>Revisar</th></tr></thead><tbody>${linhas}</tbody></table></div>
       <p class="tm-mudo tm-fim-n">O sistema usa o que você lê e o que acerta ou erra em cada subtema para montar as revisões do dia, na tela Início.</p>
       <p class="tm-fim-t">Questões deste tema <span class="tm-mudo">· ${finais.length ? `${ac} de ${resp.length} certas entre as ${resp.length} que você já respondeu` : "nenhuma ainda"}</span></p>
+      ${(d.excluidas || []).length ? `<details class="tm-exc"><summary class="tm-mudo">${d.excluidas.length} questão(ões) fora do carrossel</summary>${d.excluidas.map(x => `<p>${Qi(x.instituicao)} ${Qi(x.ano)} · nº ${Qi(x.numero)} <button type="button" class="tm-q-link" data-q-voltar="${Qi(x.id)}">devolver</button></p>`).join("")}</details>` : ""}
       ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões em sequência${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>` : `<p class="tm-mudo">Nenhuma questão do MedOS está ligada a este tema ou aos focos dele ainda.</p>`}`;
   }
   // As questões do fim ficam abertas aqui mesmo, uma de cada vez: aparece a primeira, responde, vem a próxima (e dá para voltar).
@@ -6333,13 +6421,78 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
     pintarFq();
   }
   pintarFim(); montarFinaisQ();
+  // Carrossel por subfoco: ao fim de cada trecho, as questões do banco que pertencem a ele (e às divisões dele).
+  const filhosIds = id => { const o = [id]; d.secoes.forEach(x => { if (x.pai === id) o.push(...filhosIds(x.id)); }); return o; };
+  const sqQuestoes = sid => { const ids = new Set(filhosIds(sid)); return finais.filter(q => q.secaoId && ids.has(q.secaoId)); };
+  function sqResumo(sid) {
+    const qs = sqQuestoes(sid), resp = qs.filter(q => q.c === 0 || q.c === 1), ac = resp.filter(q => q.c === 1).length, er = resp.length - ac;
+    return { qs, resp, ac, er, fraco: er >= 2 && er * 2 >= resp.length };
+  }
+  function pintarSq() {
+    r.querySelectorAll("[data-sq]").forEach(el => {
+      const sid = el.dataset.sq, rs = sqResumo(sid), sec = nome(sid);
+      if (!rs.qs.length) { el.innerHTML = ""; return; }
+      let det = el.querySelector("details");
+      if (!det) { el.innerHTML = `<details class="tm-sqd" data-sqd="${Qi(sid)}"><summary></summary><div class="tm-sq-c"></div></details>`; det = el.querySelector("details"); }
+      const tit = sec.sf && sec.sf.length ? sec.sf[sec.sf.length - 1] : sec.titulo;
+      det.querySelector("summary").innerHTML = `Questões de ${Qi(tit)} <span class="tm-mudo">· ${rs.qs.length} · ${rs.resp.length ? `${rs.ac} de ${rs.resp.length} certas` : "nenhuma feita"}</span>${rs.fraco ? ` <span class="tm-no">· ponto fraco</span>` : ""}`;
+      let av = det.querySelector(".tm-sq-av");
+      if (rs.fraco) { if (!av) { det.querySelector("summary").insertAdjacentHTML("afterend", `<p class="tm-sq-av"></p>`); av = det.querySelector(".tm-sq-av"); } av.innerHTML = `Você errou ${rs.er} de ${rs.resp.length} aqui. <button type="button" class="tm-lk" data-goto="tm-s${secaoDe(sid)}">Reler este trecho</button>`; } else if (av) av.remove();
+    });
+  }
+  function sqPintarCarrossel(det) {
+    const els = [...det.querySelectorAll(".tm-q[data-q]")], n = els.length; if (!n) return;
+    let i = Math.max(0, Math.min(n - 1, det._i || 0)); det._i = i;
+    els.forEach((el, k) => { el.hidden = k !== i; });
+    const feita = fqRespondida(els[i]);
+    det.querySelector(".tm-sq-nav").innerHTML = `<span class="tm-mudo">Questão ${i + 1} de ${n}</span><span style="display:flex;gap:.5rem"><button type="button" class="btn btn-outline btn-sm" data-sqn="-1" ${i === 0 ? "disabled" : ""}>Anterior</button><button type="button" class="btn ${feita ? "btn-primary" : "btn-outline"} btn-sm" data-sqn="1" ${i === n - 1 ? "disabled" : ""}>Próxima</button></span>`;
+    carregarQuestoes(els.slice(i, i + 6));
+  }
+  function sqMontar(det) {
+    const qs = sqQuestoes(det.dataset.sqd), c = det.querySelector(".tm-sq-c");
+    c.innerHTML = `<div class="tm-sq-nav" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:.5rem 0 .25rem"></div>` + qs.map(q => `<div class="tm-q" data-q="${Qi(q.id)}" hidden><p class="tm-mudo">Carregando questão…</p></div>`).join("");
+    const p = qs.findIndex(q => q.c === null); det._i = p < 0 ? 0 : p; sqPintarCarrossel(det);
+  }
+  pintarSq();
+  async function editarSecao(sid) {
+    const sec = nome(sid); if (!sec) return;
+    let opc = [];
+    try {
+      const A = (await ge("arvoreSubtemas", { vazios: !0 })).areas, f0 = d.focos[0], ar = A.find(x => x.nome === f0.area), su = ar && ar.filhos.find(x => x.nome === f0.subarea), fo = su && su.filhos.find(x => x.nome === f0.foco);
+      const ach = (l, pre, nv) => l.forEach(n => { const cam = pre.concat(n.nome); opc.push({ v: cam.join(" \u203A "), t: "\u2003".repeat(nv) + n.nome }); ach(n.filhos, cam, nv + 1); });
+      fo && ach(fo.filhos, [], 0);
+    } catch {}
+    const atual = (sec.sf || []).join(" \u203A "); if (atual && !opc.some(x => x.v === atual)) opc.push({ v: atual, t: atual });
+    const editaveis = sec.blocos.map((b, k) => ({ b, k })).filter(x => ["texto", "lista", "box_clinico"].includes(x.b.tipo));
+    const txt = b => b.tipo === "lista" ? b.itens.join("\n") : b.texto;
+    await pn({ titulo: `Editar ${sec.n} ${sec.titulo}`, largo: !0, confirmar: "Salvar", corpo: O`<div class="space-y-3">
+      <div><label class="label" for="se-t">Título</label><input id="se-t" name="titulo" class="input" maxlength="200" required value="${sec.titulo}"></div>
+      <div><label class="label" for="se-s">Subfoco das questões deste trecho</label><select id="se-s" name="subfoco" class="input"><option value="">Automático (pelo título)</option>${opc.map(x => O`<option value="${x.v}" ${x.v === atual ? ot("selected") : ""}>${x.t}</option>`)}</select><p class="muted mt-1 text-xs">As questões desse subfoco (e das divisões dele) aparecem no carrossel ao fim do trecho.</p></div>
+      ${editaveis.map(x => O`<div><label class="label" for="se-b${x.k}">${x.b.tipo === "box_clinico" ? "Box clínico" : x.b.tipo === "lista" ? "Lista (um item por linha)" : "Texto"} ${x.k + 1}</label><textarea id="se-b${x.k}" name="b${x.k}" class="input" rows="${Math.min(14, Math.max(4, Math.ceil(txt(x.b).length / 90)))}">${txt(x.b)}</textarea></div>`)}</div>`,
+      onSubmit: async v => {
+        const cam = v.subfoco ? v.subfoco.split(" \u203A ") : [];
+        if (v.titulo !== sec.titulo || v.subfoco !== atual) await ge("temaDefinirSecao", { id: d.id, secaoId: sid, titulo: v.titulo, caminho: cam });
+        for (const x of editaveis) { const novo = (v["b" + x.k] || "").trim(); if (novo && novo !== txt(x.b).trim()) await ge("temaEditarBloco", { id: d.id, secaoId: sid, bloco: x.k, texto: novo }); }
+        be("Trecho atualizado.", "ok", 2500); location.reload();
+      } });
+  }
+  r.addEventListener("toggle", e => { const det = e.target; if (det.matches && det.matches("details.tm-sqd") && det.open && !det.querySelector(".tm-q")) sqMontar(det); }, true);
+  r.addEventListener("click", async e => {
+    const se = e.target.closest("[data-sec-edit]"); if (se) { e.preventDefault(); editarSecao(se.dataset.secEdit); return; }
+    const sn = e.target.closest("[data-sqn]"); if (sn) { const det = sn.closest("details"); det._i = (det._i || 0) + Number(sn.dataset.sqn); sqPintarCarrossel(det); return; }
+    const qe = e.target.closest("[data-q-editar]"); if (qe) { e.preventDefault(); mfEditarQuestao(qe.dataset.qEditar, () => location.reload()); return; }
+    const qt = e.target.closest("[data-q-tirar],[data-q-voltar]"); if (qt) {
+      const volta = qt.dataset.qVoltar !== undefined, qid = qt.dataset.qTirar || qt.dataset.qVoltar;
+      try { await ge("temaExcluirQuestao", { id: d.id, questaoId: qid, excluir: !volta }); be(volta ? "Questão devolvida ao carrossel." : "Questão fora do carrossel deste tema.", "ok", 2500); location.reload(); } catch (x) { be(x.message, "erro", 5000); }
+    }
+  });
 
   async function atualizarProgresso() {
     try {
       const p = await ge("temaProgresso", { id: d.id });
       Object.keys(cart).forEach(k => delete cart[k]); Object.assign(cart, p.cartoes);
       finais.forEach(q => { q.c = p.estados[q.id] === undefined ? null : p.estados[q.id]; });
-      lidaveis.forEach(s => pintarLeu(s.id)); pintarFim();
+      lidaveis.forEach(s => pintarLeu(s.id)); pintarFim(); pintarSq();
     } catch {}
   }
 
@@ -6357,6 +6510,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
         mfTQuestaoResultado(el, q, { gabarito: q.gabarito, alternativas: q.alternativas, comentario: q.comentario, anulada: q.anulada, correta: q.estado.correta }, q.estado.marcada);
       }
       el._q = q; el._t0 = Date.now();
+      if (d.podeEditar && el.closest("#tm-fim-q, .tm-sq-c")) { const h = el.querySelector(".tm-q-h"); h && h.insertAdjacentHTML("beforeend", `<span class="tm-adm"><button type="button" class="tm-q-link" data-q-editar="${Qi(q.id)}">editar</button><button type="button" class="tm-q-link" data-q-tirar="${Qi(q.id)}" title="Não mostrar mais esta questão no carrossel deste tema">tirar do carrossel</button></span>`); }
     });
     mfCarregarImagens(r); jn(r);
   }
@@ -7883,9 +8037,14 @@ async function mfAprofundar(q) {
     ? cartao(it.nome, O`${chipsAula(it.partes[0])}<span class="chip" style="--bg:#F1F5F9;--fg:#334155">${Gt(it.partes.length, "parte", "partes")}</span>`, i)
     : cartao(it.a.titulo, chipsAula(it.a), i))}</ul>`
     : O`<p class="muted py-6 text-center text-sm">Ainda não disponível</p>`;
-  const prom = pn({ titulo: "Aulas do Foco", largo: !0, confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3">${mfCaminho(q)}${corpo}</div>` });
+  let mat = { temas: [], respondidas: 0, erradas: 0 };
+  try { mat = await ge("temasDaQuestao", { id: q.id }); } catch {}
+  const sfNome = (mat.subfoco || []).length ? mat.subfoco[mat.subfoco.length - 1] : q.foco;
+  const material = mat.temas.length ? O`<section class="rounded-2xl border border-brand/30 bg-brand/5 p-4"><h3 class="text-sm font-semibold">Material de estudo${mat.erradas >= 2 ? O` · você errou ${mat.erradas} de ${mat.respondidas} em “${sfNome}”` : ""}</h3><ul class="mt-2 space-y-2">${mat.temas.map(t => O`<li><a class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm font-medium hover:border-brand dark:border-slate-700 dark:bg-slate-900" href="#/tema/${encodeURIComponent(t.id)}${t.secaoId ? "?secao=" + encodeURIComponent(t.secaoId) : ""}" data-ap-fechar><i data-lucide="file-text" class="h-4 w-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 flex-1">Tema ${t.numero} · ${t.titulo}${t.secao ? O`<small class="muted block font-normal">${t.secao}</small>` : ""}</span><i data-lucide="arrow-right" class="h-4 w-4" aria-hidden="true"></i></a></li>`)}</ul></section>` : "";
+  const prom = pn({ titulo: "Aulas do Foco", largo: !0, confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3">${mfCaminho(q)}${material}${corpo}</div>` });
   const dlg = mfDialogoTopo();
   dlg && dlg.addEventListener("click", ev => {
+    if (ev.target.closest("[data-ap-fechar]")) { setTimeout(() => { try { dlg.close(); } catch {} }, 0); return; }
     const b = ev.target.closest("[data-ap-abrir]"); if (!b) return;
     const it = itens[Number(b.dataset.apAbrir)], seq = it.partes || [it.a];
     mfAbrirAula(seq[0], seq);

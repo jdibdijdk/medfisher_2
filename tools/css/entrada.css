@@ -344,3 +344,20 @@ mark.tm-g-nota { text-decoration: underline dotted #475569; text-underline-offse
 .arv-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arv-chip button { flex: none; border-radius: 999px; width: 1.25rem; height: 1.25rem; line-height: 1; }
 .arv-chip button:hover { background: rgba(30,58,107,.18); }
+
+/* Carrossel por subfoco, edição e impressão com a marca */
+.tm-sq { margin-top: 1rem; }
+.tm-sqd { border: 1px solid #e2e8f0; border-radius: .75rem; padding: .55rem .85rem; } .dark .tm-sqd { border-color: #334155; }
+.tm-sqd > summary { cursor: pointer; font-size: .85rem; font-weight: 600; }
+.tm-sq-av { margin: .4rem 0 0; font-size: .8rem; color: #b91c1c; }
+.tm-sfc { font-size: .75rem; margin: -.25rem 0 .5rem; }
+.tm-edit { opacity: .85; margin-left: .4rem; color: #1E3A6B; }
+.tm-h2 .tm-edit { margin-left: .4rem; } .tm-h2 .tm-trein + .tm-edit { margin-left: .4rem; }
+.tm-adm { margin-left: auto; display: inline-flex; gap: .6rem; }
+.tm-exc { margin: .4rem 0; font-size: .8rem; }
+.tm-print-cab { display: none; }
+@media print {
+  body.tm-imprimindo .tm-print-cab { display: flex; align-items: center; gap: .4rem; font-weight: 700; font-size: 11pt; margin-bottom: 4mm; }
+  body.tm-imprimindo .tm-print-cab img { height: 7mm; width: 7mm; }
+  body.tm-imprimindo .tm-sq, body.tm-imprimindo .tm-edit, body.tm-imprimindo .tm-trein { display: none !important; }
+}
