@@ -46,7 +46,27 @@ function autorizar() {
   Logger.log('Autorizado. Pasta: ' + pasta.getName());
 }
 
-function doGet() { return saida({ ok: true, servico: 'MedRats fotos' }); }
+/**
+ * GET ?acao=imagem&id=<arquivo>: devolve os bytes (base64) de uma imagem da pasta de fotos. É o "plano B" do site
+ * quando a miniatura pública do Drive não carrega (por exemplo, pasta não pública): o script lê o arquivo como dono.
+ * Só entrega arquivos que estão dentro da pasta PASTA_ID.
+ */
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) || {};
+    if (p.acao !== 'imagem') return saida({ ok: true, servico: 'MedRats fotos' });
+    if (CHAVE && p.chave !== CHAVE) throw new Error('Chave inválida.');
+    var arq = DriveApp.getFileById(String(p.id || ''));
+    var dentro = false, pais = arq.getParents();
+    while (pais.hasNext()) { if (pais.next().getId() === PASTA_ID) { dentro = true; break; } }
+    if (!dentro) throw new Error('Arquivo fora da pasta de fotos.');
+    var blob = arq.getBlob();
+    if (blob.getBytes().length > MAX_BYTES) throw new Error('Imagem grande demais.');
+    return saida({ ok: true, mime: blob.getContentType(), dados: Utilities.base64Encode(blob.getBytes()) });
+  } catch (err) {
+    return saida({ ok: false, erro: String(err.message || err) });
+  }
+}
 
 function saida(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);

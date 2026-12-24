@@ -5608,13 +5608,40 @@ function mfTSeg(s) { s = Math.max(0, Number(s) || 0); return Math.floor(s / 60) 
 function mfTData(ms) { const d = new Date(ms); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
 function mfTFoco(f) { return [f.area, f.subarea, f.foco].join(" › "); }
 // Imagens dos temas ficam no Drive (pasta do Apps Script de fotos) e são lidas direto de lá; não passam pelo banco (Firestore).
+// 1) miniatura pública do Drive; 2) se falhar (pasta não pública etc.), o Apps Script lê o arquivo como dono e devolve os bytes.
 function mfTImgSrc(id, tam = 1600) { return mfFotoUrl(id, tam); }
-document.addEventListener("error", ev => {
+const mfDriveBlobs = new Map(); let mfDriveFila = 0; const mfDriveEspera = [];
+function mfDriveBlob(id) {
+  if (mfDriveBlobs.has(id)) return mfDriveBlobs.get(id);
+  const cfg = window.CONFIG || {}, base = cfg.FOTOS_URL;
+  const p = new Promise((ok, no) => {
+    if (!base) return no(new Error("sem FOTOS_URL"));
+    const rodar = async () => {
+      mfDriveFila++;
+      try {
+        const resp = await fetch(base + (base.includes("?") ? "&" : "?") + "acao=imagem&id=" + encodeURIComponent(id) + (cfg.FOTOS_CHAVE ? "&chave=" + encodeURIComponent(cfg.FOTOS_CHAVE) : ""), { redirect: "follow" });
+        const j = await resp.json(); if (!j.ok) throw new Error(j.erro || "Apps Script recusou");
+        const bin = atob(j.dados), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        ok(URL.createObjectURL(new Blob([u8], { type: j.mime || "image/jpeg" })));
+      } catch (x) { no(x); }
+      finally { mfDriveFila--; const prox = mfDriveEspera.shift(); if (prox) prox(); }
+    };
+    if (mfDriveFila < 3) rodar(); else mfDriveEspera.push(rodar);
+  });
+  p.catch(() => mfDriveBlobs.delete(id));
+  mfDriveBlobs.set(id, p); return p;
+}
+document.addEventListener("error", async ev => {
   const t = ev.target; if (!t || t.tagName !== "IMG" || !t.hasAttribute("data-drive") || t.dataset.falhou) return;
+  const id = t.dataset.drive, galeria = !!t.closest("[data-goto]");
+  if (!t.dataset.via) {
+    t.dataset.via = "script";
+    try { const u = await mfDriveBlob(id); t.removeAttribute("loading"); t.src = u; return; } catch {}
+  }
   t.dataset.falhou = "1";
-  if (t.closest(".tm-gal, [data-goto]")) { t.style.visibility = "hidden"; return; }
+  if (galeria) { t.style.visibility = "hidden"; return; }
   const n = document.createElement("div"); n.className = "tm-img-vazia"; n.append("Não foi possível carregar a imagem. ");
-  const a = document.createElement("a"); a.href = "https://drive.google.com/file/d/" + encodeURIComponent(t.dataset.drive) + "/view"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Abrir no Drive"; n.append(a); t.replaceWith(n);
+  const a = document.createElement("a"); a.href = "https://drive.google.com/file/d/" + encodeURIComponent(id) + "/view"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Abrir no Drive"; n.append(a); t.replaceWith(n);
 }, true);
 function mfTRefs(fonte, t) {
   return (fonte || []).map(f => { const i = t.refs.findIndex(r => r.id === f.ref); return i < 0 ? "" : `<button type="button" class="tm-rf" data-ref="${i + 1}" title="${Qi("Referência " + (i + 1) + (f.local ? " — " + f.local : ""))}">${i + 1}</button>`; }).join("");
