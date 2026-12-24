@@ -6034,7 +6034,7 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
 // ── Importar tema (JSON ou ZIP) e modelo para a IA ──
 const MF_TEMA_MODELO = {
   versao_schema: "tema-1.0", disciplina: "Neurologia",
-  tema: { numero: null, titulo: "Cefaleias", subtitulo: "Migrânea e outras cefaleias primárias", focos: [{ area: "Clínica Médica", subarea: "Neurologia", foco: "Cefaleias" }] },
+  tema: { numero: null, titulo: "Cefaleias", subtitulo: "Migrânea e outras cefaleias primárias", focos: [{ area: "Clínica Médica", subarea: "Neurologia", foco: "Cefaleias e Tumores do SNC" }] },
   referencias: [
     { id: 1, autor: "Goadsby PJ", titulo: "Medicina Interna de Harrison — cap. 430: Migrânea (enxaqueca) e outras cefaleias primárias", edicao: "2023", papel: "base", drive_url: "https://drive.google.com/file/d/ID_DO_ARQUIVO/view" },
     { id: 2, autor: "Campbell WW", titulo: "DeJong: O Exame Neurológico — capítulo sobre o tema", edicao: "2014", papel: "complemento_semiologico", drive_url: "https://drive.google.com/file/d/ID_DO_ARQUIVO/view" }
@@ -6051,37 +6051,184 @@ const MF_TEMA_MODELO = {
     { tipo: "box_expansivel", titulo: "Tabela 430-1 completa", aberto: false, blocos: [{ tipo: "texto", texto: "Conteúdo longo que fica recolhido.", fonte: [{ ref: 1 }] }] },
     { tipo: "questao", questao_id: "ID-DA-QUESTAO-NO-MEDFISHER" },
     { tipo: "aula", titulo: "Cefaleias primárias", aula_id: "ID-DA-AULA-NO-MEDFISHER" }
+  ] },
+  { id: "s2", titulo: "Complemento: critérios diagnósticos", blocos: [
+    { tipo: "texto", texto: "Só o que a base NÃO diz, copiado do complemento.", fonte: [{ ref: 2, local: "slide 12" }] }
+  ] },
+  { id: "s3", titulo: "Casos clínicos", blocos: [
+    { tipo: "box_clinico", titulo: "Caso clínico: mulher de 28 anos com cefaleia pulsátil", texto: "**Identificação:** … **Queixa:** … **Exame:** … (caso copiado do material)\n\n**Para pensar:**\n1. Qual é a hipótese diagnóstica mais provável e que achados a sustentam?\n2. Que sinais de alarme precisam ser excluídos?\n3. Qual a conduta na crise e na profilaxia?", fonte: [{ ref: 2, local: "caso 3, slide 40" }] },
+    { tipo: "box_expansivel", titulo: "Respostas e raciocínio — mulher de 28 anos com cefaleia pulsátil", aberto: false, blocos: [
+      { tipo: "lista", estilo: "numerada", itens: ["Resposta 1, com frases já presentes no tema.", "Resposta 2.", "Resposta 3."], fonte: [{ ref: 1, local: "Diagnóstico e manifestações clínicas" }] }
+    ] }
   ] }],
   questoes_finais: { quantidade_sugerida: 10, questao_ids: [{ questao_id: "ID-DA-QUESTAO-NO-MEDFISHER", subtema: "s1" }] }
 };
 const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedFisher
 
-Você vai montar UM tema de estudo em JSON, no formato do modelo que está colado logo abaixo, na seção "Exemplo". Responda somente com o JSON, pronto para salvar como .json (ou dentro de um .zip, com as imagens na pasta "imagens").
+# SUPERPROMPT — Montar um tema do MedFisher (JSON + ZIP com imagens)
 
-REGRA PRINCIPAL: TRANSCREVER, NÃO REESCREVER
-1. Copie o texto dos livros exatamente como está. Não resuma, não parafraseie, não corrija o conteúdo médico e não acrescente informação sua. Pode apenas desfazer hifenização de quebra de linha e erros de leitura do PDF (OCR).
-2. Escolha UMA referência como base (a que melhor cobre o assunto, papel "base"). Depois percorra as outras referências e acrescente somente o que NÃO foi dito antes, em blocos próprios, com "fonte" apontando para a referência de onde veio (papel "complemento_clinico" ou "complemento_semiologico"). Se o assunto já foi dito, não repita.
-3. Todo bloco de texto, lista, tabela, imagem e box tem "fonte": a referência (o "id" da lista "referencias") e o local no livro (capítulo, item ou tabela). O site mostra só o número da referência no texto.
-4. Boxes clínicos ("box_clinico") só existem se o próprio livro traz um quadro ou seção desse tipo. Copie o título e o texto do livro. Não crie boxes por conta própria.
-5. Imagens: use as figuras do livro ("imagem"), com a legenda do livro e o "rotulo" (ex.: "Figura 2.8"). Coloque o arquivo em "imagens/" no zip e cite o caminho em "arquivo". Se a figura já está no Google Drive, use "drive_id" (o código do arquivo) no lugar de "arquivo".
-6. Vídeos do YouTube ("video"): apenas curtos (até uns 3 minutos) e apenas de sinais e de semiologia. Informe "youtube_id" (os 11 caracteres depois de v= no link) e, se quiser, "inicio_s" e "fim_s" em segundos. Não invente IDs: se não encontrar, deixe o bloco de fora.
-7. Questões ("questao"): use somente questões que já existem no MedFisher, pelo "questao_id". Coloque cada uma logo após o trecho que ela cobra: ela fica ligada ao subtema (seção) onde está, e é por subtema que o sistema acompanha acertos e revisões. Não escreva questões novas. Em "questoes_finais.questao_ids" pode listar outras questões do tema, com o "subtema" (id da seção) de cada uma.
-8. Aulas ("aulas" no tema e blocos "aula"): informe "aula_id" (aula já cadastrada no MedFisher) ou "url".
+> Como usar: copie este pedido (com o exemplo no fim) e cole na IA que tem acesso aos arquivos (Drive, PDFs, slides). Preencha só o bloco **ENTRADAS** e envie. A IA deve devolver um **ZIP** pronto para "Disciplinas › Adicionar tema" e um **relatório** curto.
 
-ESTRUTURA
-- "disciplina": nome da disciplina (se não existir, o site cria). "tema.numero": número do tema na disciplina (deixe null para o site usar o próximo livre).
-- "tema.focos": áreas, subáreas e focos do MedFisher a que o tema pertence (use exatamente a lista de focos fornecida). Do fim do tema vêm as questões desses focos.
-- "secoes": cada seção é um subtema, com "id" único (s1, s2…) e "titulo". O site numera sozinho (número do tema + posição). Em cada subtema o aluno marca "Leu?" e o sistema agenda as revisões.
-- "referencias": cada livro com "id", "autor", "titulo", "edicao", "papel" ("base", "complemento_clinico" ou "complemento_semiologico") e "drive_url" (link do arquivo no Drive).
+---
 
-FORMATAÇÃO DO TEXTO
-- **negrito** (dois asteriscos) e *itálico* (um asterisco) funcionam em texto, listas, células de tabela, boxes e legendas.
-- Listas com marcadores ("estilo": "marcadores") ou numeradas ("estilo": "numerada"). Tabelas com "colunas" e "linhas".
-- Quebra de parágrafo dentro de um bloco de texto: \\n\\n.
-- Mantenha o JSON válido: aspas duplas, vírgulas corretas e \\n dentro dos textos.
+## ENTRADAS (preencha)
 
-TIPOS DE BLOCO
-texto · lista · tabela · imagem · video · box_clinico · box_expansivel (com "blocos" dentro) · questao · aula.`;
+- **ASSUNTO:** \`[ex.: Cefaleias]\`
+- **DISCIPLINA:** \`[ex.: Neurologia]\`
+- **NÚMERO DO TEMA:** \`[número ou null]\`
+- **FOCOS DO MEDFISHER** (use exatamente estes nomes; no app, nesta tela, botão **Lista de focos**):
+  \`[Área › Subárea › Foco]\` (um ou mais)
+- **MATERIAIS:** \`[lista de arquivos/links do Drive: livros, capítulos, slides, roteiros, resumos, PDFs de aula, casos clínicos]\`
+- **Pasta de saída:** \`[onde salvar o ZIP e o relatório]\`
+
+---
+
+## PAPEL E OBJETIVO
+
+Você é um transcritor e organizador de conteúdo médico. Vai montar **UM tema de estudo** no formato JSON do MedFisher, empacotado em ZIP com as figuras. O resultado precisa ser **idêntico em estrutura e qualidade** aos temas já feitos (Neuroanatomia, Cefaleias, Demência): capítulo-base transcrito por inteiro, mais complementos que acrescentam **somente o que a base não diz**, com fonte em cada bloco.
+
+Você **não é autor**. Não resuma, não parafraseie, não corrija o conteúdo médico, não use conhecimento próprio. Tudo o que está no JSON vem dos materiais fornecidos (exceção única: as perguntas dos casos clínicos, na seção "Casos clínicos").
+
+---
+
+## ETAPA 1 — Inventário e escolha da base
+
+1. Liste todos os materiais. Para cada um, extraia o texto (PDF: \`pdftotext -layout\`, PyMuPDF; se for imagem/escaneado, OCR) e conte: páginas relevantes ao ASSUNTO, quantidade de subtópicos cobertos, tabelas, figuras, tratamento, doses.
+2. **Base = a referência mais completa sobre o assunto** (cobre mais subtópicos, com mais profundidade). Em geral é o capítulo de livro-texto (Harrison, Machado, Nitrini, Gagliardi, Sabiston, Nelson, Williams etc.). Slides, roteiros e resumos quase nunca são base.
+3. Todas as outras referências viram **complemento**. Papel: \`complemento_clinico\` (clínica, diagnóstico, tratamento, casos) ou \`complemento_semiologico\` (exame físico, semiotécnica).
+4. Ordem dos ids de \`referencias\`: base = 1, depois os complementos.
+5. Arquivos grandes demais para baixar: use a leitura de texto do conector; se só vier parte (ex.: 80 páginas), avise no relatório.
+
+## ETAPA 2 — Base: transcrição integral e fiel
+
+1. Transcreva o capítulo-base **inteiro**, na ordem do livro, **sem pular parágrafo, lista, tabela, quadro, nota de rodapé ou figura**.
+2. Copie o texto como está. Pode apenas: desfazer hifenização de quebra de linha, juntar linhas quebradas, corrigir erro óbvio de OCR (confira contra a imagem da página: \`pdftoppm -r 150 -f N -l N\`). Se o OCR veio ruim, **releia a página como imagem** e digite o que está lá.
+3. Cabeçalhos e rodapés de página, números de página e "continua" **não entram**. Notas de rodapé entram como bloco de texto próprio ao final do trecho, com a fonte.
+4. Os títulos do livro viram **subtemas** (\`secoes\`). Subtítulos menores dentro de um subtema viram parágrafo só com **negrito** (\`**Título**\`). Subtema muito grande (mais de ~25 blocos ou ~30 mil caracteres) deve ser **dividido** em subtemas menores, na fronteira de um título do livro.
+5. Preserve **ênfases** do livro: \`**negrito**\`, \`*itálico*\` (nomes científicos, termos em destaque). Letras gregas e unidades como no original (β, ε4, µg, ≥).
+6. Tabelas: reconstrua como \`tabela\` (colunas e linhas) com o título original (ex.: "Tabela 430-3 …"). Verifique linha a linha contra a página. Tabela que o PDF desmontou: refaça lendo a imagem.
+7. Quadros/boxes do livro: \`box_clinico\` com o título e o texto do livro (ver regras abaixo). Tabelas ou listas muito longas podem ficar dentro de \`box_expansivel\` recolhido.
+8. Figuras: ver ETAPA 5.
+
+## ETAPA 3 — Complementos sem repetição (e sem deixar nada de fora)
+
+Objetivo duplo: **não repetir** o que a base já diz e **não perder nenhum dado** que só existe nas outras fontes — "mesmo que seja uma informação pequena" (uma dose, uma proteína, um gene, um ponto de corte, um epônimo, um percentual, um critério, uma classificação, uma contraindicação).
+
+Procedimento obrigatório, para **cada** material complementar:
+
+1. **Extraia o inventário de fatos** do material: afirmações atômicas (definição, critério, número, dose, via, duração, fármaco, proteína/gene/marcador, exame, sinal/manobra, classificação, epônimo, fluxograma, tabela, cuidado, exceção).
+2. Para cada fato, **procure no texto da base** (busca por termo, sigla, sinônimo em PT/EN, número). Marque: \`JÁ NA BASE\` (descarte), \`AUSENTE\` (entra), \`DIVERGE\` (entra como bloco próprio, copiando a fonte, sem tentar "resolver" a divergência).
+3. Os fatos \`AUSENTE\` entram no JSON em **subtemas próprios**, depois dos da base, com título começando por \`Complemento: …\` (ex.: "Complemento: critérios diagnósticos ICHD-3"). Agrupe por assunto, não por arquivo. Se a informação é pequena demais para um subtema, coloque-a num subtema "Complemento: detalhes adicionais" como \`lista\` (marcadores) com uma linha por fato, cada linha com a fonte no bloco.
+4. Transcreva o trecho do complemento **fielmente** (mesmas regras da ETAPA 2). Não "reorganize" para soar melhor. Quando um parágrafo é parcialmente repetido, **corte a parte repetida** e mantenha só o que acrescenta, sem alterar as palavras que restam.
+5. Cada bloco de complemento tem \`fonte\` com \`ref\` e \`local\` (capítulo/slide/página/tabela).
+6. Conferência final: depois de montar, **releia cada material complementar** do começo ao fim e confirme que cada fato \`AUSENTE\` está no JSON. Registre no relatório o que foi incluído, o que foi descartado por repetição e o que não pôde ser lido.
+
+Cuidados: nunca invente ponte entre fontes; não junte numa frase o que vem de duas referências (blocos separados, cada um com sua fonte).
+
+## ETAPA 4 — Casos clínicos (raciocínio por perguntas)
+
+Se algum material (slides, roteiros, listas de casos, provas comentadas) contiver **caso clínico** do assunto, monte um **subtema final "Casos clínicos"** (depois dos complementos).
+
+Para cada caso, dois blocos seguidos:
+
+1. \`box_clinico\` com \`titulo\` = \`Caso clínico: <título curto ou dado-chave>\` e \`texto\` contendo:
+   - o caso **copiado do material** (identificação, queixa, HDA, antecedentes, exame, exames complementares, evolução), com \`**negrito**\` nos rótulos;
+   - uma linha \`**Para pensar:**\` seguida das perguntas numeradas (\`1. …\`).
+   - **Se o material já traz perguntas**, copie-as. **Se não traz**, escreva você mesmo de 3 a 6 perguntas que exijam raciocínio, em ordem clínica: (a) síndrome/localização ou fisiopatologia; (b) hipótese diagnóstica e diagnósticos diferenciais; (c) qual achado sustenta ou afasta cada hipótese; (d) exame complementar a pedir; (e) conduta/tratamento; (f) sinais de alarme ou complicação. As perguntas devem ser respondíveis **apenas** com o conteúdo do próprio tema (base + complementos). Nada de perguntas de memorização ("qual a definição de…").
+   - \`fonte\` obrigatório (\`ref\` do material e o \`local\`: slide, página, número do caso).
+2. \`box_expansivel\` com \`titulo\` = \`Respostas e raciocínio — <mesmo título>\`, \`aberto: false\`, contendo \`blocos\` de \`texto\`/\`lista\` com as respostas na mesma numeração das perguntas.
+   - Se o material traz o gabarito/discussão, **transcreva-o**.
+   - Se não traz, redija a resposta usando **somente** frases e dados já presentes no tema, e cite a fonte de cada afirmação (\`fonte\` apontando para a referência e o local de onde o dado veio). Se o tema não tem o dado para responder uma pergunta, **troque a pergunta** em vez de usar conhecimento externo.
+
+Casos pequenos (poucas linhas) podem ir num só \`box_clinico\`, com as respostas em \`box_expansivel\` logo abaixo. Não crie caso clínico do zero: só use casos que existam nos arquivos.
+
+## ETAPA 5 — Figuras e envio ao Google Drive
+
+**Como as imagens chegam ao Drive:** você **não** faz upload. O ZIP leva as figuras na pasta \`imagens/\`; quando a pessoa importa o ZIP em "Adicionar tema", o MedFisher envia cada imagem ao Google Drive (pasta do Apps Script de fotos) e grava uma cópia no banco do app, e o tema passa a exibi-las. Para isso funcionar:
+
+- Salve cada figura como arquivo **JPEG (preferido), PNG ou WebP**, **até ~1600 px** no maior lado e **menos de 4 MB** (JPEG qualidade ~85). Nomes simples, sem espaço nem acento: \`fig-2-1.jpg\`, \`h430-fig-430-3.jpg\`, \`quadro-1.jpg\`.
+- No JSON: \`"tipo": "imagem", "arquivo": "imagens/fig-2-1.jpg"\` (caminho **igual** ao do ZIP, com \`imagens/\`). Não use \`drive_id\` nem \`url\` para figuras novas. Use \`drive_id\` só se a figura **já está** no Drive do MedFisher e você tem o código do arquivo.
+- **Cada arquivo citado no JSON tem de existir no ZIP, e vice-versa** (sem arquivos órfãos).
+- Gere as figuras **recortando a página** do PDF em boa resolução (\`pdftoppm -r 150\` + recorte, ou \`pdfimages -png\`/PyMuPDF \`get_pixmap(clip=…)\`). Confira visualmente: sem corte de borda, sem texto de outra figura, legível. Figura composta (A, B, C, D) = **uma imagem só**.
+- Esquemas e "chaves" desenhados como texto no livro viram **imagem** (recorte), não tabela.
+- \`rotulo\` = rótulo do livro (\`Figura 2.1\`, \`Quadro 3\`); \`legenda\` = legenda do livro, transcrita; \`fonte\` = referência + local. Posicione cada figura **logo após o parágrafo que a cita**.
+
+## ETAPA 6 — Vídeos (apenas demonstração prática)
+
+Vídeo só entra se **demonstra um achado semiológico ou uma semiotécnica** (manobra, sinal, exame físico, procedimento, aplicação de um teste). **Não** entra aula expositiva, "talking head", depoimento ou revisão teórica.
+
+- Duração do trecho: **poucos segundos** (ideal 5–25 s), definida com \`inicio_s\` e \`fim_s\`, cobrindo só o achado/técnica.
+- Confirme: o vídeo existe, é **incorporável** (embed permitido), o \`youtube_id\` tem 11 caracteres, e o **trecho escolhido realmente mostra o sinal** (assista/leia a transcrição com tempos). **Se não conseguir verificar o trecho, não inclua o vídeo** — e liste no relatório "vídeo candidato não verificado: <link>, tempo sugerido".
+- Campos: \`youtube_id\`, \`inicio_s\`, \`fim_s\`, \`titulo\`, \`sinal\` (ex.: "Sinal de Kernig"), \`legenda\` (1 frase: como o sinal aparece/como se faz). Posicione no subtema onde o sinal é descrito.
+- Máximo de 1 a 3 vídeos por tema; zero é aceitável.
+
+## ETAPA 7 — Questões e aulas
+
+Só use \`questao\`/\`aula\` com IDs que **existem** no MedFisher. Se você não tem os IDs, **não crie** esses blocos nem \`questoes_finais\` com IDs inventados (o importador ignora com aviso). Registre no relatório que ficaram sem vínculo.
+
+---
+
+## FORMATO DO JSON (obrigatório)
+
+- \`versao_schema\` sempre \`"tema-1.0"\`. UTF-8, aspas duplas, JSON válido. Quebra de parágrafo dentro de um texto: \`\\n\\n\`.
+- \`**negrito**\` e \`*itálico*\` funcionam em \`texto\`, \`lista\`, células de \`tabela\`, \`box_clinico\`, legendas.
+- Todo bloco de conteúdo (\`texto\`, \`lista\`, \`tabela\`, \`imagem\`, \`box_clinico\`) tem \`fonte: [{ "ref": <id>, "local": "<capítulo/item/tabela/página>" }]\` (até 6 fontes por bloco; \`ref\` precisa existir em \`referencias\`). Seja específico em \`local\` ("cap. 2, 2.1 Crista neural, pp. 7-8", "slide 35", "Tabela 430-3").
+- \`secoes[].id\` únicos e curtos (\`s1\`, \`s2\`…); \`secoes[].titulo\` sem numeração (o site numera). Para manter o progresso do aluno em reimportações, **não mude os ids** dos subtemas.
+- Tipos de bloco: \`texto\` · \`lista\` (\`estilo\`: \`marcadores\` | \`numerada\`) · \`tabela\` (\`titulo\`, \`colunas\`, \`linhas\`, \`nota\`) · \`imagem\` · \`video\` · \`box_clinico\` · \`box_expansivel\` (com \`blocos\`; **não aninhar** box dentro de box; \`questao\` não vai dentro de box) · \`questao\` · \`aula\`.
+- Limites: texto ≤ 30.000 caracteres por bloco; item de lista ≤ 3.000; lista ≤ 200 itens; tabela ≤ 12 colunas e ≤ 300 linhas; box expansível ≤ 100 blocos; até 6 fontes por bloco.
+- \`tema.numero\`: número ou \`null\`. \`tema.focos\`: exatamente os nomes fornecidos. \`referencias[].drive_url\`: link \`https://drive.google.com/file/d/<ID>/view\` do arquivo de origem.
+- Ordem dos subtemas: (1) subtemas da base, na ordem do livro; (2) \`Complemento: …\`; (3) \`Casos clínicos\`.
+
+### Modelo
+O modelo JSON completo está logo abaixo, em "Exemplo (modelo JSON)". Siga exatamente essa estrutura, mas **não copie o conteúdo**: ele vem dos materiais do ASSUNTO.
+
+---
+
+## ETAPA 8 — Empacotar
+
+Estrutura do ZIP (nome: \`tema-NN-<assunto>.zip\`):
+
+\`\`\`
+tema-NN-<assunto>.zip
+├── tema-NN-<assunto>.json
+└── imagens/
+    ├── fig-….jpg
+    └── …
+\`\`\`
+
+O JSON fica na **raiz** do ZIP (ou numa única pasta); \`imagens/\` ao lado dele.
+
+## ETAPA 9 — Auditoria obrigatória antes de entregar
+
+Execute e corrija até passar tudo:
+
+1. **JSON válido** (\`python -m json.tool\`) e \`versao_schema = "tema-1.0"\`.
+2. Todo \`fonte.ref\` existe em \`referencias\`; todo bloco de conteúdo tem \`fonte\`.
+3. Todo \`arquivo\` de imagem existe no ZIP e todo arquivo de \`imagens/\` é usado. Abra e **olhe** cada imagem (recortes completos, legíveis).
+4. **Texto limpo:** sem \`*\` soltos ou desbalanceados, sem \`**\` vazio, sem espaço duplo, sem hífen de quebra de linha ("fisiopa-tologia"), sem cabeçalho/rodapé de página, sem número de página no meio do texto, sem palavra truncada. Rode um corretor ortográfico PT sobre o texto e revise as suspeitas contra a página.
+5. Tabelas conferidas linha a linha; números, doses, unidades e siglas conferidos contra a fonte.
+6. **Cobertura da base:** compare a lista de títulos do capítulo com os subtemas; nenhum título ou página do capítulo ficou de fora.
+7. **Sem repetição:** nenhum parágrafo de complemento repete a base. **Sem perda:** o inventário de fatos \`AUSENTE\` está 100% no JSON.
+8. Vídeos: cada um verificado (embed, trecho curto mostrando o sinal) — senão removido.
+9. Casos clínicos: cada \`box_clinico\` tem \`fonte\`, perguntas numeradas e um \`box_expansivel\` de respostas correspondente.
+10. Se possível, **teste a importação** (Disciplinas › Adicionar tema › Verificar). O relatório da tela deve dizer "Arquivo válido" e mostrar o número certo de subtemas, blocos, imagens e vídeos; avisos de "questão/aula ignorada" são esperados.
+
+## ENTREGA
+
+1. O ZIP pronto.
+2. Um **relatório** (texto curto, em português) com:
+   - base escolhida e por quê; referências e papéis;
+   - tabela: subtemas, nº de blocos, nº de imagens;
+   - para cada complemento: o que foi acrescentado (lista de fatos, inclusive os pequenos: doses, proteínas, critérios) e o que foi descartado por repetição;
+   - casos clínicos incluídos (de onde vieram; quais perguntas foram escritas por você);
+   - vídeos incluídos (com tempos) e candidatos não verificados;
+   - limites: páginas ilegíveis, arquivos não lidos por tamanho, trechos de OCR para revisão humana, questões/aulas sem vínculo.
+
+## PROIBIDO
+
+- Resumir, parafrasear, "melhorar" a redação, traduzir termos que o livro mantém, completar com conhecimento próprio, inventar doses/valores/IDs/links, criar caso clínico inexistente, criar questão, usar vídeo teórico, deixar bloco sem fonte, entregar ZIP sem conferir imagens.
+
+FORMATAÇÃO: o JSON deve ser entregue dentro do ZIP (arquivo .json na raiz + pasta imagens).`;
 function mfTemaModeloTxt() { return MF_TEMA_PROMPT + "\n\n===== Exemplo (modelo JSON) =====\n" + JSON.stringify(MF_TEMA_MODELO, null, 2) + "\n===== Fim do exemplo =====\n"; }
 
 /** Percorre todos os blocos (inclusive os de dentro de boxes expansíveis). */
