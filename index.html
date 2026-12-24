@@ -6351,19 +6351,28 @@ const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedFisher
 
 # SUPERPROMPT — Montar um tema do MedFisher (JSON + ZIP com imagens)
 
-> Como usar: copie este pedido (com o exemplo no fim) e cole na IA que tem acesso aos arquivos (Drive, PDFs, slides). Preencha só o bloco **ENTRADAS** e envie. A IA deve devolver um **ZIP** pronto para "Disciplinas › Adicionar tema" e um **relatório** curto.
+> Como usar: cole este pedido (com o exemplo no fim) na IA que tem acesso aos arquivos (Drive, PDFs, slides) e, junto, envie **só duas coisas**: a lista de referências e o assunto. A IA devolve um **ZIP** pronto para "Disciplinas › Adicionar tema" e um **relatório** curto.
 
 ---
 
-## ENTRADAS (preencha)
+## ENTRADAS (só estas duas)
 
-- **ASSUNTO:** \`[ex.: Cefaleias]\`
-- **DISCIPLINA:** \`[ex.: Neurologia]\`
-- **NÚMERO DO TEMA:** \`[número ou null]\`
-- **FOCOS DO MEDFISHER** (use exatamente estes nomes; no app, nesta tela, botão **Lista de focos**):
-  \`[Área › Subárea › Foco]\` (um ou mais)
-- **MATERIAIS:** \`[lista de arquivos/links do Drive: livros, capítulos, slides, roteiros, resumos, PDFs de aula, casos clínicos]\`
-- **Pasta de saída:** \`[onde salvar o ZIP e o relatório]\`
+1. **REFERÊNCIAS:** \`[lista de livros, capítulos, slides, roteiros, resumos, vídeos e links do Drive]\`. A ordem não importa. Se eu marcar uma com "(base)", ela é a base; se não marcar, você escolhe (ETAPA 1).
+2. **ASSUNTO:** \`[ex.: Cefaleias]\`
+
+Todo o resto é decisão sua, e você me informa no relatório: disciplina e subárea (deduza do assunto); \`tema.focos\` com "Área › Subárea › Foco" do MedFisher mais próximo (se eu enviar a árvore de temas da disciplina, o **1º nível dela é o foco** e \`tema.caminho\` são os níveis abaixo; se o tema é o próprio foco, \`caminho: []\`); \`tema.numero\`: \`null\`. Não me faça perguntas: decida, faça e relate.
+
+---
+
+## REGRAS DE OURO (valem acima de qualquer outra coisa)
+
+1. **Base transcrita por inteiro, palavra por palavra.** Nada de resumir, parafrasear, encurtar, "organizar melhor" ou pular parágrafo, lista, tabela, quadro, nota ou figura. O que está no livro está no tema, do jeito que está no livro.
+2. **Complementos só com o que a base não diz** (nenhum dado a menos, nenhuma repetição), sempre com a referência e o local de onde veio (livro, capítulo, página/slide/tabela).
+3. **Imagens do livro:** toda figura, esquema, algoritmo e quadro-imagem da base (e as figuras úteis dos complementos) deve ser **recortada da página em boa resolução e anexada** na pasta \`imagens/\` do ZIP, no ponto do texto que a cita, com rótulo e legenda do livro.
+4. **Boxes clínicos:** todo quadro, caixa, "pérola", ponto-chave e caso clínico do livro vira \`box_clinico\` (texto literal, com título e fonte); tabelas ou listas muito longas ficam em \`box_expansivel\`.
+5. **Vídeos:** só demonstração prática de achado ou semiotécnica, trecho curto e verificado (ETAPA 6).
+6. **Nada de conhecimento próprio.** Se algo não puder ser lido, achado ou verificado, não invente: registre no relatório.
+7. **Entregue o ZIP completo.** Capítulo grande? Trabalhe em partes (um título por vez), sem cortar o conteúdo por tamanho, e junte tudo no final. Não entregue só um trecho nem um "resumo do que faria".
 
 ---
 
