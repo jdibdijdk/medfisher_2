@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MedFisher - Banco de Questões da UEPA</title>
+  <title>MedOS</title>
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#1E3A6B">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="MedFisher">
+  <meta name="apple-mobile-web-app-title" content="MedOS">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="favicon.ico" sizes="48x48">
@@ -3091,7 +3091,7 @@ function temaNormalizar_(doc, rel) {
   if (doc.versao_schema && String(doc.versao_schema) !== 'tema-1.0') rel.avisos.push('versao_schema "' + doc.versao_schema + '" não é a "tema-1.0"; tentei ler mesmo assim.');
 
   var focos = Array.isArray(t.focos) ? t.focos : [];
-  if (!focos.length) rel.erros.push('Informe ao menos um foco em tema.focos (área, subárea e foco do MedFisher).');
+  if (!focos.length) rel.erros.push('Informe ao menos um foco em tema.focos (área, subárea e foco do MedOS).');
   focos.forEach(function (f, i) {
     if (typeof f === 'string') { var pp = f.split('|'); f = { area: pp[0], subarea: pp[1], foco: pp[2] }; }
     f = f || {};
@@ -3173,7 +3173,7 @@ function temaNormalizar_(doc, rel) {
       case 'questao': {
         if (dentro) { rel.erros.push(ctx + ': questões ficam direto na seção, fora de boxes expansíveis.'); return null; }
         var qid = tTxt_(b.questao_id, 80);
-        if (mapIds[qid] === undefined) { rel.avisos.push(ctx + ': a questão "' + qid + '" não existe no MedFisher e foi ignorada.'); return null; }
+        if (mapIds[qid] === undefined) { rel.avisos.push(ctx + ': a questão "' + qid + '" não existe no MedOS e foi ignorada.'); return null; }
         var alvo = tTxt_(b.subtema, 40);
         o.questaoId = qid; inlineIds[qid] = sid;
         if (alvo && alvo !== sid) rel.avisos.push(ctx + ': "subtema" da questão (' + alvo + ') difere da seção onde ela está (' + sid + '); valeu a seção.');
@@ -3216,7 +3216,7 @@ function temaNormalizar_(doc, rel) {
   out.finais.quantidade = tcl_(Math.floor(Number(qf.quantidade_sugerida)) || 20, 5, 100);
   (Array.isArray(qf.questao_ids) ? qf.questao_ids : []).slice(0, 300).forEach(function (x) {
     var qid = tTxt_(x && typeof x === 'object' ? x.questao_id || x.id : x, 80), sub = tTxt_(x && typeof x === 'object' ? x.subtema : '', 40);
-    if (mapIds[qid] === undefined) { rel.avisos.push('questoes_finais: a questão "' + qid + '" não existe no MedFisher e foi ignorada.'); return; }
+    if (mapIds[qid] === undefined) { rel.avisos.push('questoes_finais: a questão "' + qid + '" não existe no MedOS e foi ignorada.'); return; }
     if (sub && !secIds[sub]) { rel.avisos.push('questoes_finais: a questão "' + qid + '" cita o subtema "' + sub + '", que não existe; ficou sem subtema.'); sub = ''; }
     if (sub) out.mapaq[qid] = out.mapaq[qid] || sub;
     out.finais.extras.push(qid);
@@ -3229,7 +3229,7 @@ function temaAula_(a, padrao, rel, ctx) {
   var id = tTxt_(a.aula_id, 80), url = tUrl_(a.url), titulo = tTxt_(a.titulo, 200);
   if (id) {
     var l = linhaPorId_('Aulas', id);
-    if (!l) { rel.avisos.push((ctx || padrao) + ': a aula "' + id + '" não existe no MedFisher e foi ignorada.'); return null; }
+    if (!l) { rel.avisos.push((ctx || padrao) + ': a aula "' + id + '" não existe no MedOS e foi ignorada.'); return null; }
     var nome = lerTudo_('Aulas').filter(function (r) { return String(r[0]) === id; }).map(function (r) { return String(r[6]); })[0] || '';
     return { titulo: titulo || nome || padrao, aulaId: id, url: '' };
   }
@@ -3514,7 +3514,7 @@ function temaSalvar_(u, p) {
   });
 }
 
-/** Lista dos focos do MedFisher (para colar no pedido à IA). */
+/** Lista dos focos do MedOS (para colar no pedido à IA). */
 function temaFocos_() {
   var out = [];
   tax_().areas.forEach(function (a) { a.subareas.forEach(function (s) { s.focos.forEach(function (f) { out.push({ area: a.nome, subarea: s.nome, foco: f }); }); }); });
@@ -4642,7 +4642,7 @@ async function mfExportarBanco() {
       if (nome) im.arquivo = nome;
     }
     provas.forEach((p, i) => zip.file(`provas/${String(i + 1).padStart(2, "0")}-${slug(p.prova.instituicao + " " + p.prova.ano)}.json`, JSON.stringify({ versao_schema: "1.0", ...p }, null, 2)));
-    zip.file("LEIA-ME.txt", `Backup do banco MedFisher · ${new Date().toLocaleString("pt-BR")}\n${provas.length} provas · ${total} questões · ${nImg} imagens${faltam ? " (" + faltam + " não encontradas)" : ""}\n\nprovas/*.json: um arquivo por prova, no formato de importação.\nimagens/: arquivos citados nas questões.\n`);
+    zip.file("LEIA-ME.txt", `Backup do banco MedOS · ${new Date().toLocaleString("pt-BR")}\n${provas.length} provas · ${total} questões · ${nImg} imagens${faltam ? " (" + faltam + " não encontradas)" : ""}\n\nprovas/*.json: um arquivo por prova, no formato de importação.\nimagens/: arquivos citados nas questões.\n`);
     let blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" }), u = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = u; a.download = `banco-medfisher-${new Date().toISOString().slice(0, 10)}.zip`; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(u), 2e3);
@@ -4959,7 +4959,7 @@ async function mfPaginarDoc(cfg) {
   const nova = cols => {
     const p = document.createElement("section");
     p.className = "pagina";
-    p.innerHTML = '<header class="cab"><div class="cab-t"><b></b><span></span></div><div class="cab-m"><img alt=""><span>MedFisher</span></div></header><div class="corpo"></div><footer class="rod"><span class="ru"></span><span>Página <span class="pn"></span> de <span class="pt"></span></span></footer>';
+    p.innerHTML = '<header class="cab"><div class="cab-t"><b></b><span></span></div><div class="cab-m"><img alt=""><span>MedOS</span></div></header><div class="corpo"></div><footer class="rod"><span class="ru"></span><span>Página <span class="pn"></span> de <span class="pt"></span></span></footer>';
     p.querySelector(".cab-t b").textContent = cfg.titulo;
     p.querySelector(".cab-t span").textContent = cfg.total + " · " + cfg.data;
     p.querySelector(".cab-m img").src = cfg.logo;
@@ -5079,7 +5079,7 @@ async function mfPaginarDoc(cfg) {
 /** Documento HTML completo e independente do app (usado no quadro oculto e na nova aba). */
 function mfDocumento({ titulo, fonte, total, colunas, paginar, nova }) {
   let base = new URL(".", location.href).href, nome = mfNomes()[Ee.usuario] || `Usuário ${Ee.usuario}`;
-  let cfg = { titulo, total: Gt(total, "questão", "questões"), data: new Date().toLocaleDateString("pt-BR"), usuario: `Impresso por ${nome}`, colunas, paginar, auto: !!nova, logo: base + "logo-peixe.png" };
+  let cfg = { titulo, total: Gt(total, "questão", "questões"), data: new Date().toLocaleDateString("pt-BR"), usuario: `Impresso por ${nome}`, colunas, paginar, auto: !!nova, logo: base + "logo-medos.png" };
   let json = JSON.stringify(cfg).replace(/</g, "\\u003c");
   let css = MF_CSS_DOC.split("__F__").join(base + "fonts");
   let barra = nova ? '<div class="barra"><button type="button" onclick="window.print()">Imprimir / Salvar como PDF</button><span>Esta é a versão para impressão.</span></div>' : "";
@@ -5365,7 +5365,7 @@ async function mfImagemQuestao(q) {
   for (const p of pedacos) if (p.img) p.el = await mfImgParaCanvas(p.img.fileId);
   const alts = (q.alternativas || []).map(a => ({ letra: a.letra, paras: mfPalavrasFmt(String(a.texto || "").replace(/\[\[img:[^\]]+\]\]/g, " ").trim()), ims: imgs.filter(m => m.posicao === "alternativa_" + a.letra && m.fileId) }));
   for (const a of alts) a.els = await Promise.all(a.ims.map(m => mfImgParaCanvas(m.fileId)));
-  const logo = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = "logo-peixe.png"; });
+  const logo = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = "logo-medos.png"; });
   const chips = [{ icone: "graduation-cap", txt: mfRotuloOrigem(q, true), bg: "#E8EDF5", fg: BRAND }, { icone: h.icone, txt: `${q.area} > ${q.subarea} > ${q.foco}`, bg: h.bg, fg: h.fg }].filter(c => c.txt && !/undefined/.test(c.txt));
   for (const c of chips) c.ic = await mfIconeCanvas(c.icone, c.fg);
   let c = document.createElement("canvas"); c.width = 100; c.height = 100;
@@ -5452,14 +5452,14 @@ async function mfImagemQuestao(q) {
   mfRetRedondo(x, OUT + .5, OUT + .5, W - 2 * OUT - 1, H - 2 * OUT - 1, 16); x.fillStyle = "#FFFFFF"; x.fill(); x.lineWidth = 1; x.strokeStyle = LINHA; x.stroke();
   x.save(); mfRetRedondo(x, OUT, OUT, W - 2 * OUT, H - 2 * OUT, 16); x.clip();
   montar(W, H, true);
-  // degradê branco no canto inferior direito e o logo pequeno (só o peixe e "MedFisher")
+  // degradê branco no canto inferior direito e o logo pequeno (só o peixe e "MedOS")
   const rx = W - OUT, ry = H - OUT, rg = x.createRadialGradient(rx, ry, 0, rx, ry, 190); rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(.65, "rgba(255,255,255,.96)"); rg.addColorStop(1, "rgba(255,255,255,0)");
   x.fillStyle = rg; x.fillRect(rx - 190, ry - 48, 190, 48);
   x.restore();
   mfRetRedondo(x, OUT + .5, OUT + .5, W - 2 * OUT - 1, H - 2 * OUT - 1, 16); x.lineWidth = 1; x.strokeStyle = LINHA; x.stroke();
   x.font = F(700, 14); x.textAlign = "right"; x.fillStyle = BRAND;
-  const tx = W - OUT - 20, ty = H - OUT - 18, tw = x.measureText("MedFisher").width;
-  x.fillText("MedFisher", tx, ty); x.textAlign = "left";
+  const tx = W - OUT - 20, ty = H - OUT - 18, tw = x.measureText("MedOS").width;
+  x.fillText("MedOS", tx, ty); x.textAlign = "left";
   if (logo) x.drawImage(logo, tx - tw - 6 - 22, ty - 17, 22, 22);
   return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.92));
 }
@@ -5472,7 +5472,7 @@ async function mfCompartilharImagem(q, pronto) {
   const blob = pronto || await mfImagemQuestao(q), nome = `questao-${q.numero}.jpg`;
   const arq = new File([blob], nome, { type: "image/jpeg" });
   if (navigator.canShare && navigator.canShare({ files: [arq] })) {
-    try { await navigator.share({ files: [arq], title: "Questão do MedFisher" }); return; }
+    try { await navigator.share({ files: [arq], title: "Questão do MedOS" }); return; }
     catch (e) { if (e && e.name === "AbortError") return; }
   }
   mfBaixarArquivo(blob, nome);
@@ -5522,7 +5522,7 @@ async function mfCompartilharTrilha(trilhaId, nome) {
   let st = { ativo: false, token: "", total: 0 };
   try { st = await ge("compartilhamentoDe", { tipo: "trilha", ref: trilhaId }); } catch {}
   const link = t => t ? mfLinkPublico(t, nome) : "";
-  const mensagem = (u, n) => `Resolva a trilha “${nome}”${n ? " (" + Gt(n, "questão", "questões") + ")" : ""} no MedFisher, uma questão de cada vez:\n${u}`;
+  const mensagem = (u, n) => `Resolva a trilha “${nome}”${n ? " (" + Gt(n, "questão", "questões") + ")" : ""} no MedOS, uma questão de cada vez:\n${u}`;
   let total = st.total || 0;
   pn({ titulo: `Compartilhar: ${nome}`, largo: !0, confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3">
     <p class="text-sm">Quem tiver o link resolve as questões desta trilha <strong>uma a uma</strong>, como na resolução normal, sem precisar de login. O nome da trilha aparece no link, e quem tiver conta pode <strong>salvar a trilha na própria conta</strong>: ela vira uma trilha da pessoa, marcada como “Criada por” você. As questões são as de agora: se você mudar a trilha, ative o link de novo.</p>
@@ -5563,10 +5563,10 @@ document.addEventListener("click", ev => {
 var mfVPublica = { render: async function (r, { params }) {
   let d;
   try { d = await ge("publico", { token: params.token }, { usuario: "01" }); }
-  catch (x) { r.innerHTML = String(O`<div class="mx-auto mt-10 max-w-md"><div class="card text-center"><p class="h2">Link indisponível</p><p class="muted mt-2 text-sm">${x.message}</p><a class="btn btn-outline mt-4" href="#/">Ir ao MedFisher</a></div></div>`); return; }
+  catch (x) { r.innerHTML = String(O`<div class="mx-auto mt-10 max-w-md"><div class="card text-center"><p class="h2">Link indisponível</p><p class="muted mt-2 text-sm">${x.message}</p><a class="btn btn-outline mt-4" href="#/">Ir ao MedOS</a></div></div>`); return; }
   // o nome da trilha vai para o título da aba e é restaurado ao sair da página
   const tituloAntes = document.title;
-  document.title = `${d.nome} · MedFisher`;
+  document.title = `${d.nome} · MedOS`;
   window.addEventListener("hashchange", function volta() { if (!/^#\/publica\//.test(location.hash)) { document.title = tituloAntes; window.removeEventListener("hashchange", volta); } });
   const qs = d.questoes, N = qs.length, guardaUsuario = !!(Ee.usuario && mfManterProgresso()), chave = guardaUsuario ? `bq_pub_${Ee.usuario}_${params.token}` : "bq_pub_" + params.token;
   const armazem = guardaUsuario ? localStorage : sessionStorage;
@@ -5594,7 +5594,7 @@ var mfVPublica = { render: async function (r, { params }) {
     if (!Ee.usuario) return O`<button type="button" class="btn btn-primary btn-sm" data-pub-entrar><i data-lucide="user" class="h-4 w-4" aria-hidden="true"></i>Entrar para salvar na minha conta</button>`;
     return O`<button type="button" class="btn btn-primary btn-sm" data-pub-salvar><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i>Salvar na minha conta</button>`;
   };
-  const cabecalho = () => O`<div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedFisher</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
+  const cabecalho = () => O`<div class="flex items-center gap-3"><img src="logo-medos.png" alt="" class="h-9 w-9"><div><p class="font-semibold">MedOS</p><p class="muted text-xs">${d.tipo === "questao" ? "Questão compartilhada" : "Trilha compartilhada"}</p></div></div>
     <div><h1 class="h1">${d.nome}</h1>${d.tipo === "trilha" && d.criador ? O`<p class="muted mt-1 inline-flex items-center gap-1.5 text-sm"><i data-lucide="user" class="h-4 w-4" aria-hidden="true"></i>Criada por <strong>${d.criador}</strong></p>` : ""}</div>
     ${botaoSalvar() ? O`<div>${botaoSalvar()}</div>` : ""}`;
   const alternativa = (q, a, ans) => {
@@ -5639,7 +5639,7 @@ var mfVPublica = { render: async function (r, { params }) {
       <h2 class="h1">Trilha concluída</h2>
       <dl class="mx-auto grid max-w-sm grid-cols-3 gap-3">${[["Acertos", ac], ["Erros", er], ["Em branco", br]].map(([t, v]) => O`<div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60"><dt class="muted text-xs font-semibold">${t}</dt><dd class="mt-0.5 text-xl font-semibold tabular-nums">${v}</dd></div>`)}</dl>
       ${obj.length ? O`<p class="muted text-sm">${obj.length ? "Aproveitamento: " + Math.round(ac / obj.length * 100) + "% das questões objetivas." : ""}</p>` : ""}
-      <div class="flex flex-wrap justify-center gap-2"><button type="button" class="btn btn-outline" data-pub-refazer>Resolver de novo</button><a class="btn btn-primary" href="#/">Conhecer o MedFisher</a></div>
+      <div class="flex flex-wrap justify-center gap-2"><button type="button" class="btn btn-outline" data-pub-refazer>Resolver de novo</button><a class="btn btn-primary" href="#/">Conhecer o MedOS</a></div>
       <div class="text-left"><p class="h2 mb-2">Suas respostas</p>${mapa()}</div></section>`;
   }
   function desenhar() {
@@ -5691,14 +5691,14 @@ var mfVPublica = { render: async function (r, { params }) {
 } };
 
 // ── Modelos para a IA montar o JSON de importação ──
-var MF_PROMPT_GERAL = `MODELO PARA IA — importação de provas e questões no MedFisher
+var MF_PROMPT_GERAL = `MODELO PARA IA — importação de provas e questões no MedOS
 
 Transforme as questões que eu enviar em UM arquivo JSON no formato do modelo que está colado logo abaixo, na seção "Exemplo". Responda somente com o JSON (sem explicações e sem texto antes ou depois), pronto para salvar como .json.
 
 REGRAS GERAIS
 1. "prova": instituicao (nome), ano (4 dígitos), nome (opcional), selecao ("R1", "R+", "Prova de Título", "UEPA" ou "Autoral"). Em prova Autoral não se usa "ano": use "turma" (ano + semestre de entrada, ex.: "2023B").
 2. Cada item de "questoes" tem: numero (inteiro, único na prova), area, subarea, foco, enunciado, alternativas, gabarito, anulada (true ou false), comentario (resolução) e imagens.
-3. "area" deve ser uma destas: Clínica Médica, Cirurgia Geral, Ginecologia e Obstetrícia, Pediatria, Preventiva, Radiologia ou Medicina Básica. "subarea" e "foco": use os nomes da lista de focos do MedFisher (botão "Copiar lista de focos" na tela Importar). Se nenhum servir, crie um nome curto e objetivo.
+3. "area" deve ser uma destas: Clínica Médica, Cirurgia Geral, Ginecologia e Obstetrícia, Pediatria, Preventiva, Radiologia ou Medicina Básica. "subarea" e "foco": use os nomes da lista de focos do MedOS (botão "Copiar lista de focos" na tela Importar). Se nenhum servir, crie um nome curto e objetivo.
 4. QUESTÃO OBJETIVA: de 4 a 6 alternativas, com as letras A, B, C, D, E e F em ordem e sem pular nenhuma. "gabarito" é a letra correta. Questão anulada: "anulada": true.
 5. JUSTIFICATIVA DE CADA ALTERNATIVA: campo "comentario" dentro da própria alternativa (por que está certa ou errada). A resolução geral da questão fica no "comentario" da questão. As duas são opcionais, mas muito úteis.
 6. QUESTÃO DISSERTATIVA (discursiva): "alternativas": [] e a resposta esperada em "gabarito" (texto). O "comentario" pode trazer critérios e explicações.
@@ -5706,16 +5706,16 @@ REGRAS GERAIS
 8. QUESTÕES SEQUENCIAIS (um caso com etapas que se liberam uma a uma) têm um modelo próprio: use o botão "Copiar modelo — questões sequenciais".
 
 PROVAS CUMULATIVAS (várias remessas da mesma prova)
-- O MedFisher junta as remessas: se você importar de novo uma prova com o MESMO "instituicao", "ano" e "selecao", as questões novas entram nessa prova (no fim, com o próximo número livre) e as que já existem (mesmo enunciado) são ignoradas. Por isso, mantenha SEMPRE a mesma grafia de "instituicao" (ex.: "USP", nunca "Usp" ou "USP-SP" na remessa seguinte), o mesmo "ano" e a mesma "selecao" para a mesma prova, e o mesmo "id" de prova.
+- O MedOS junta as remessas: se você importar de novo uma prova com o MESMO "instituicao", "ano" e "selecao", as questões novas entram nessa prova (no fim, com o próximo número livre) e as que já existem (mesmo enunciado) são ignoradas. Por isso, mantenha SEMPRE a mesma grafia de "instituicao" (ex.: "USP", nunca "Usp" ou "USP-SP" na remessa seguinte), o mesmo "ano" e a mesma "selecao" para a mesma prova, e o mesmo "id" de prova.
 - Se o PDF traz várias provas misturadas (um assunto só, com questões de vários anos e instituições), separe em um arquivo JSON por prova (instituição + ano + seleção), cada uma com sua própria numeração. Todas as questões do mesmo assunto devem receber o MESMO caminho de "subtema" (mesmos nomes, mesma ordem), não importa a prova.
 
 CLASSIFICAÇÃO EM SUBTEMAS (campo "subtema") E RESOLUÇÃO DO PDF
-- FOCO E SUBTEMA: quando a subárea tem uma árvore de temas (ex.: Neurologia: "Anatomia, Fisiologia e Semiologia Neurológica", "Coma e Alterações da Consciência", "Cefaleias", "Demências"…), o PRIMEIRO nível da árvore é o "foco" da questão (nome idêntico ao da árvore, sem número) e "subtema" é a lista dos níveis abaixo dele, do mais geral para o mais específico. Ex.: classificação "Neurologia > Cefaleias > Cefaleias Primárias > Enxaqueca > Tratamento Profilático": "area": "Clínica Médica", "subarea": "Neurologia", "foco": "Cefaleias" e "subtema": ["Cefaleias Primárias", "Enxaqueca", "Tratamento Profilático"]. Se a questão só alcança o primeiro nível, deixe "subtema" fora. Se a subárea não tem árvore de temas, use como "foco" o da lista de focos do MedFisher e "subtema" a classificação do PDF abaixo da subárea e do foco. Em qualquer caso o caminho completo da questão é Área › Subárea › Foco › subtema (até 8 níveis).
+- FOCO E SUBTEMA: quando a subárea tem uma árvore de temas (ex.: Neurologia: "Anatomia, Fisiologia e Semiologia Neurológica", "Coma e Alterações da Consciência", "Cefaleias", "Demências"…), o PRIMEIRO nível da árvore é o "foco" da questão (nome idêntico ao da árvore, sem número) e "subtema" é a lista dos níveis abaixo dele, do mais geral para o mais específico. Ex.: classificação "Neurologia > Cefaleias > Cefaleias Primárias > Enxaqueca > Tratamento Profilático": "area": "Clínica Médica", "subarea": "Neurologia", "foco": "Cefaleias" e "subtema": ["Cefaleias Primárias", "Enxaqueca", "Tratamento Profilático"]. Se a questão só alcança o primeiro nível, deixe "subtema" fora. Se a subárea não tem árvore de temas, use como "foco" o da lista de focos do MedOS e "subtema" a classificação do PDF abaixo da subárea e do foco. Em qualquer caso o caminho completo da questão é Área › Subárea › Foco › subtema (até 8 níveis).
 - Se o PDF traz a classificação de cada questão (índice por assunto, cabeçalho, rodapé, tabela de classificação), USE-A: copie os níveis com os mesmos nomes e a mesma ordem do PDF, sem resumir, sem pular nível (se o PDF diz "Anatomia, Fisiologia e Semiologia Neurológica > Neuroanatomia > Meninges", o subtema tem os 3 níveis). Se o PDF parar num nível geral (ex.: só "Cefaleias > Cefaleias Primárias"), continue o caminho pelo que a questão cobre (regra de SUBCLASSIFICAÇÃO abaixo). Não existe limite de profundidade além de 8 níveis.
 - SUBCLASSIFICAÇÃO — faça SEMPRE, para TODA questão: depois de ler a classificação do PDF (que serve de ponto de partida), leia o enunciado, o gabarito e a resolução e descubra em qual ponto MAIS ESPECÍFICO da árvore de subtemas a questão se encaixa, isto é, a subclassificação que ela realmente cobre dentro do subtema. Complete o caminho até esse ponto: se o PDF traz só "Nervos Cranianos" e a questão é sobre lesão do nervo abducente, o subtema termina em "Paralisia do Nervo Abducente (VI NC)"; se traz só "Síndrome do Neurônio Motor Superior e Inferior" e a questão pergunta o sinal de Babinski, termine no nível do sinal. Nunca pare num nível geral quando o conteúdo da questão aponta para um nível abaixo. Se a classificação do PDF for solta (tags sem hierarquia, ex.: "Quadro Clínico", "Diagnóstico"), monte o caminho completo pela árvore do assunto e use a tag como último nível quando fizer sentido. Se o PDF já traz níveis mais profundos do que você deduziria, mantenha os do PDF. Quando a sua dedução for incerta, ainda assim preencha o caminho, mas marque "confianca_classificacao": "media" ou "baixa" (e escreva no fim da resposta quais questões ficaram assim).
 - Se for fornecida a árvore de temas do usuário (lista numerada de níveis), use exatamente os nomes dela, sem números, e escolha nela o nó mais profundo que a questão cobre.
 - Só se o PDF não trouxer classificação e o conteúdo da questão não permitir deduzir o assunto, deixe "subtema" fora da questão.
-- Marcar um nível no filtro do MedFisher inclui todos os níveis abaixo dele e as questões classificadas só até ele; por isso mantenha os nomes idênticos entre questões do mesmo assunto (mesma grafia, mesma acentuação).
+- Marcar um nível no filtro do MedOS inclui todos os níveis abaixo dele e as questões classificadas só até ele; por isso mantenha os nomes idênticos entre questões do mesmo assunto (mesma grafia, mesma acentuação).
 - RESOLUÇÃO: se o PDF traz a resolução/comentário da questão, copie TODO o texto fielmente em "comentario" (inclusive tabelas e listas, em texto). Se a resolução comenta cada alternativa, coloque o comentário de cada uma no "comentario" da própria alternativa e deixe em "comentario" da questão o que for geral (conceito, conclusão, referências). Nunca escreva uma resolução própria quando o PDF já traz a dele.
 
 NEGRITO, ITÁLICO E IMAGENS (já estão aplicados no Exemplo abaixo)
@@ -5730,7 +5730,7 @@ QUALIDADE
 - Se não houver gabarito oficial, indique a alternativa mais provável e coloque "confianca_classificacao": "baixa" (use "media" ou "alta" nos demais casos).
 - Mantenha o JSON válido: aspas duplas, vírgulas corretas e quebras de linha escritas como \\n dentro dos textos.`;
 
-var MF_PROMPT_SEQ = `MODELO PARA IA — questões sequenciais no MedFisher
+var MF_PROMPT_SEQ = `MODELO PARA IA — questões sequenciais no MedOS
 
 Questão sequencial = um CASO (enunciado comum) seguido de várias ETAPAS. Cada etapa é uma pergunta objetiva e só aparece para o aluno depois que ele responder à etapa anterior. As etapas devem ir "fazendo mais" a cada passo: cada nova pergunta pode acrescentar dados ao caso (exames, evolução, resposta ao tratamento…).
 
@@ -6059,7 +6059,7 @@ var mfVTema = { render: async function (r, { params, query: qy }) {
       <div class="tm-tab-s"><table class="tm-desemp"><thead><tr><th>Subtema</th><th>Questões</th><th>Retenção</th><th>Revisar</th></tr></thead><tbody>${linhas}</tbody></table></div>
       <p class="tm-mudo tm-fim-n">O sistema usa o que você lê e o que acerta ou erra em cada subtema para montar as revisões do dia, na tela Início.</p>
       <p class="tm-fim-t">Questões deste tema <span class="tm-mudo">· ${finais.length ? `${ac} de ${resp.length} certas entre as ${resp.length} que você já respondeu` : "nenhuma ainda"}</span></p>
-      ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões em sequência${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>` : `<p class="tm-mudo">Nenhuma questão do MedFisher está ligada a este tema ou aos focos dele ainda.</p>`}`;
+      ${finais.length ? `<div class="tm-fim-a"><button type="button" class="tm-lk" data-resolver>Resolver ${Math.min(d.quantidadeFinal, finais.length)} questões em sequência${resp.length ? " (as ainda não feitas primeiro)" : ""}</button></div>` : `<p class="tm-mudo">Nenhuma questão do MedOS está ligada a este tema ou aos focos dele ainda.</p>`}`;
   }
   // As questões do fim ficam abertas aqui mesmo, uma de cada vez: aparece a primeira, responde, vem a próxima (e dá para voltar).
   const finaisOrdem = finais.slice().sort((a, b) => (a.secaoId ? 0 : 1) - (b.secaoId ? 0 : 1));
@@ -6347,9 +6347,9 @@ const MF_TEMA_MODELO = {
   ] }],
   questoes_finais: { quantidade_sugerida: 10, questao_ids: [{ questao_id: "ID-DA-QUESTAO-NO-MEDFISHER", subtema: "s1" }] }
 };
-const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedFisher
+const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedOS
 
-# SUPERPROMPT — Montar um tema do MedFisher (JSON + ZIP com imagens)
+# SUPERPROMPT — Montar um tema do MedOS (JSON + ZIP com imagens)
 
 > Como usar: cole este pedido (com o exemplo no fim) na IA que tem acesso aos arquivos (Drive, PDFs, slides) e, junto, envie **só duas coisas**: a lista de referências e o assunto. A IA devolve um **ZIP** pronto para "Disciplinas › Adicionar tema" e um **relatório** curto.
 
@@ -6360,7 +6360,7 @@ const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedFisher
 1. **REFERÊNCIAS:** \`[lista de livros, capítulos, slides, roteiros, resumos, vídeos e links do Drive]\`. A ordem não importa. Se eu marcar uma com "(base)", ela é a base; se não marcar, você escolhe (ETAPA 1).
 2. **ASSUNTO:** \`[ex.: Cefaleias]\`
 
-Todo o resto é decisão sua, e você me informa no relatório: disciplina e subárea (deduza do assunto); \`tema.focos\` com "Área › Subárea › Foco" do MedFisher mais próximo (se eu enviar a árvore de temas da disciplina, o **1º nível dela é o foco** e \`tema.caminho\` são os níveis abaixo; se o tema é o próprio foco, \`caminho: []\`); \`tema.numero\`: \`null\`. Não me faça perguntas: decida, faça e relate.
+Todo o resto é decisão sua, e você me informa no relatório: disciplina e subárea (deduza do assunto); \`tema.focos\` com "Área › Subárea › Foco" do MedOS mais próximo (se eu enviar a árvore de temas da disciplina, o **1º nível dela é o foco** e \`tema.caminho\` são os níveis abaixo; se o tema é o próprio foco, \`caminho: []\`); \`tema.numero\`: \`null\`. Não me faça perguntas: decida, faça e relate.
 
 ---
 
@@ -6378,7 +6378,7 @@ Todo o resto é decisão sua, e você me informa no relatório: disciplina e sub
 
 ## PAPEL E OBJETIVO
 
-Você é um transcritor e organizador de conteúdo médico. Vai montar **UM tema de estudo** no formato JSON do MedFisher, empacotado em ZIP com as figuras. O resultado precisa ser **idêntico em estrutura e qualidade** aos temas já feitos (Neuroanatomia, Cefaleias, Demência): capítulo-base transcrito por inteiro, mais complementos que acrescentam **somente o que a base não diz**, com fonte em cada bloco.
+Você é um transcritor e organizador de conteúdo médico. Vai montar **UM tema de estudo** no formato JSON do MedOS, empacotado em ZIP com as figuras. O resultado precisa ser **idêntico em estrutura e qualidade** aos temas já feitos (Neuroanatomia, Cefaleias, Demência): capítulo-base transcrito por inteiro, mais complementos que acrescentam **somente o que a base não diz**, com fonte em cada bloco.
 
 Você **não é autor**. Não resuma, não parafraseie, não corrija o conteúdo médico, não use conhecimento próprio. Tudo o que está no JSON vem dos materiais fornecidos (exceção única: as perguntas dos casos clínicos, na seção "Casos clínicos").
 
@@ -6438,10 +6438,10 @@ Casos pequenos (poucas linhas) podem ir num só \`box_clinico\`, com as resposta
 
 ## ETAPA 5 — Figuras e envio ao Google Drive
 
-**Como as imagens chegam ao Drive:** você **não** faz upload. O ZIP leva as figuras na pasta \`imagens/\`; quando a pessoa importa o ZIP em "Adicionar tema", o MedFisher envia cada imagem ao Google Drive (pasta do Apps Script de fotos) e grava uma cópia no banco do app, e o tema passa a exibi-las. Para isso funcionar:
+**Como as imagens chegam ao Drive:** você **não** faz upload. O ZIP leva as figuras na pasta \`imagens/\`; quando a pessoa importa o ZIP em "Adicionar tema", o MedOS envia cada imagem ao Google Drive (pasta do Apps Script de fotos) e grava uma cópia no banco do app, e o tema passa a exibi-las. Para isso funcionar:
 
 - Salve cada figura como arquivo **JPEG (preferido), PNG ou WebP**, **até ~1600 px** no maior lado e **menos de 4 MB** (JPEG qualidade ~85). Nomes simples, sem espaço nem acento: \`fig-2-1.jpg\`, \`h430-fig-430-3.jpg\`, \`quadro-1.jpg\`.
-- No JSON: \`"tipo": "imagem", "arquivo": "imagens/fig-2-1.jpg"\` (caminho **igual** ao do ZIP, com \`imagens/\`). Não use \`drive_id\` nem \`url\` para figuras novas. Use \`drive_id\` só se a figura **já está** no Drive do MedFisher e você tem o código do arquivo.
+- No JSON: \`"tipo": "imagem", "arquivo": "imagens/fig-2-1.jpg"\` (caminho **igual** ao do ZIP, com \`imagens/\`). Não use \`drive_id\` nem \`url\` para figuras novas. Use \`drive_id\` só se a figura **já está** no Drive do MedOS e você tem o código do arquivo.
 - **Cada arquivo citado no JSON tem de existir no ZIP, e vice-versa** (sem arquivos órfãos).
 - Gere as figuras **recortando a página** do PDF em boa resolução (\`pdftoppm -r 150\` + recorte, ou \`pdfimages -png\`/PyMuPDF \`get_pixmap(clip=…)\`). Confira visualmente: sem corte de borda, sem texto de outra figura, legível. Figura composta (A, B, C, D) = **uma imagem só**.
 - Esquemas e "chaves" desenhados como texto no livro viram **imagem** (recorte), não tabela.
@@ -6458,7 +6458,7 @@ Vídeo só entra se **demonstra um achado semiológico ou uma semiotécnica** (m
 
 ## ETAPA 7 — Questões e aulas
 
-Só use \`questao\`/\`aula\` com IDs que **existem** no MedFisher. Se você não tem os IDs, **não crie** esses blocos nem \`questoes_finais\` com IDs inventados (o importador ignora com aviso). Registre no relatório que ficaram sem vínculo.
+Só use \`questao\`/\`aula\` com IDs que **existem** no MedOS. Se você não tem os IDs, **não crie** esses blocos nem \`questoes_finais\` com IDs inventados (o importador ignora com aviso). Registre no relatório que ficaram sem vínculo.
 
 ---
 
@@ -6552,11 +6552,11 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
       </div>
       <div class="tm-imp-m">
         <h2 class="h2 mb-2">Modelos para a IA</h2>
-        <p class="muted text-sm">Cole o pedido e o exemplo em uma IA junto com os livros. Ela devolve o JSON no formato certo: transcrição fiel, uma referência base, boxes só se o livro traz, vídeos curtos de sinais, questões do próprio MedFisher.</p>
+        <p class="muted text-sm">Cole o pedido e o exemplo em uma IA junto com os livros. Ela devolve o JSON no formato certo: transcrição fiel, uma referência base, boxes só se o livro traz, vídeos curtos de sinais, questões do próprio MedOS.</p>
         <div class="mt-3 flex flex-col items-start gap-2">
           <button type="button" class="tm-lk" data-cp="tudo"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar pedido + exemplo para a IA</button>
           <button type="button" class="tm-lk" data-cp="json"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar só o exemplo em JSON</button>
-          <button type="button" class="tm-lk" data-cp="focos"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar lista de focos do MedFisher</button>
+          <button type="button" class="tm-lk" data-cp="focos"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar lista de focos do MedOS</button>
           <button type="button" class="tm-lk" data-cp="baixar"><i data-lucide="download" class="h-4 w-4" aria-hidden="true"></i>Baixar exemplo (.json)</button>
         </div>
         <details class="mt-4"><summary class="cursor-pointer text-sm font-semibold">Ver o pedido e o exemplo</summary><pre class="tm-pre">${mfTemaModeloTxt()}</pre></details>
@@ -6623,7 +6623,7 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
     if (k === "tudo") return mfCopiar(mfTemaModeloTxt(), "Pedido e exemplo");
     if (k === "json") return mfCopiar(JSON.stringify(MF_TEMA_MODELO, null, 2), "Exemplo em JSON");
     if (k === "baixar") return mfBaixar("exemplo-tema.json", JSON.stringify(MF_TEMA_MODELO, null, 2), "application/json");
-    if (k === "focos") { try { const { focos } = await ge("temaFocos"); mfCopiar("Focos do MedFisher (use exatamente estes nomes em tema.focos):\n" + focos.map(f => `${f.area} › ${f.subarea} › ${f.foco}`).join("\n"), "Lista de focos"); } catch (x) { be(x.message, "erro"); } }
+    if (k === "focos") { try { const { focos } = await ge("temaFocos"); mfCopiar("Focos do MedOS (use exatamente estes nomes em tema.focos):\n" + focos.map(f => `${f.area} › ${f.subarea} › ${f.foco}`).join("\n"), "Lista de focos"); } catch (x) { be(x.message, "erro"); } }
   });
 } };
 
@@ -7772,7 +7772,7 @@ var mfVPerfil = { render: async function (r) {
 /** Tela de entrada: só o nome de usuário; a senha aparece apenas para o administrador. */
 async function mfLogin(r, { navegar: e }) {
   r.innerHTML = String(O`<div class="mx-auto mt-10 max-w-sm sm:mt-20">
-    <div class="flex items-center gap-3"><img src="logo-peixe.png" alt="" class="h-10 w-10"><h1 class="h1">MedFisher</h1></div>
+    <div class="flex items-center gap-3"><img src="logo-medos.png" alt="" class="h-10 w-10"><h1 class="h1">MedOS</h1></div>
     <p class="muted mt-2 text-sm">Digite seu usuário para entrar. O acesso fica salvo neste aparelho.</p>
     ${uo() ? "" : O`<div class="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200" role="alert">O site ainda não está conectado ao banco. Preencha o bloco <code>window.CONFIG</code> no topo do <code>index.html</code>.</div>`}
     <form id="f-login" class="card mt-5 space-y-4" novalidate>
@@ -7877,7 +7877,7 @@ var mfVMedRats = { render: async function (r) {
   r.querySelector("#mr-criar").addEventListener("click", () => pn({ titulo: "Criar grupo", confirmar: "Criar", largo: !0, corpo: O`<div class="space-y-3">
       <div><label class="label" for="cg-nome">Nome do grupo</label><input id="cg-nome" name="nome" class="input" maxlength="20" required placeholder="Ex.: Plantão do 7º"><p class="muted mt-1 text-right text-xs">até 20 caracteres</p></div>
       <div class="grid gap-3 sm:grid-cols-2"><div><label class="label" for="cg-turma">Turma (ano + semestre)</label><input id="cg-turma" name="turma" class="input" maxlength="6" placeholder="2023B" data-turma-auto="cg-periodo"></div><div><label class="label" for="cg-periodo">Período</label><select id="cg-periodo" name="periodo" class="input"><option value="0">—</option>${Array.from({ length: 12 }, (_, i) => O`<option value="${i + 1}">${i + 1}º Período</option>`)}</select></div></div>
-      ${mfSwitch("cg-publico", "globe", "Grupo público", "Qualquer pessoa do MedFisher pode encontrar o grupo e entrar.", !1)}
+      ${mfSwitch("cg-publico", "globe", "Grupo público", "Qualquer pessoa do MedOS pode encontrar o grupo e entrar.", !1)}
       ${mfSwitch("cg-convidam", "send", "Membros podem convidar", "Todos os membros veem o link de convite. Se desligado, só você convida.", !0)}</div>`,
     onSubmit: async v => { const g = await ge("mrCriarGrupo", { nome: v.nome, turma: v.turma || "", periodo: Number(v.periodo) || 0, publico: !!v["cg-publico"], convidam: !!v["cg-convidam"] }); be("Grupo criado!", "ok", 2500); location.hash = "#/medrats/g/" + g.id; } }));
   r.querySelector("#mr-codigo").addEventListener("submit", ev => { ev.preventDefault(); const t = r.querySelector("#mr-cod").value.trim(), m = /convite\/([\w-]+)/.exec(t), cod = m ? m[1] : t; if (cod) location.hash = "#/medrats/convite/" + encodeURIComponent(cod); });
@@ -8060,7 +8060,7 @@ var mfVGrupo = { render: async function (r, { params, query: qy }) {
   }
   async function convidar() {
     const link = `${location.origin}${location.pathname}#/medrats/convite/${d.codigo}`;
-    const prom = pn({ titulo: "Convidar amigos", confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3 text-sm"><p>Quem abrir este link entra no grupo (precisa ter um usuário no MedFisher).</p><div class="flex gap-2"><label class="sr-only" for="cv-link">Link</label><input id="cv-link" class="input" readonly value="${link}"><button type="button" class="btn btn-outline shrink-0" data-copiar>Copiar</button></div>${navigator.share ? O`<button type="button" class="btn btn-primary w-full" data-compartilhar><i data-lucide="send" class="h-4 w-4" aria-hidden="true"></i>Compartilhar</button>` : ""}</div>` });
+    const prom = pn({ titulo: "Convidar amigos", confirmar: "Fechar", cancelar: null, corpo: O`<div class="space-y-3 text-sm"><p>Quem abrir este link entra no grupo (precisa ter um usuário no MedOS).</p><div class="flex gap-2"><label class="sr-only" for="cv-link">Link</label><input id="cv-link" class="input" readonly value="${link}"><button type="button" class="btn btn-outline shrink-0" data-copiar>Copiar</button></div>${navigator.share ? O`<button type="button" class="btn btn-primary w-full" data-compartilhar><i data-lucide="send" class="h-4 w-4" aria-hidden="true"></i>Compartilhar</button>` : ""}</div>` });
     const dlg = mfDialogoTopo();
     dlg.addEventListener("click", ev => {
       const i = dlg.querySelector("#cv-link");
@@ -8164,14 +8164,11 @@ var mfVGrupo = { render: async function (r, { params, query: qy }) {
 } };
 
 
-var mfVInicio = { render: async function (r, { navegar: e }) {
-  r.innerHTML = String(O`<div class="flex flex-wrap items-end justify-between gap-3"><h1 class="h1">Início</h1><a href="#/metricas" class="btn btn-outline btn-sm"><i data-lucide="bar-chart-3" class="h-4 w-4" aria-hidden="true"></i>Ver métricas</a></div>
-  <div id="mf-hoje"></div>
-  <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtro rápido por área">
-    ${Yr.map(i => Vt(i, { botao: !0 }))}
-  </div>`);
-  jn(r);
-  r.addEventListener("click", i => { const a = i.target.closest("[data-area]"); if (a) return e("#/questoes?area=" + encodeURIComponent(a.dataset.area)); });
+var mfVInicio = { render: async function (r, ctx) {
+  r.innerHTML = String(O`<div id="mf-disc"></div><div id="mf-hoje" class="mt-2"></div>`);
+  const d = r.querySelector("#mf-disc");
+  await mfVDisciplinas.render(d, { query: {}, navegar: ctx.navegar });
+  d.addEventListener("click", ev => { /* os links já levam às telas certas */ });
   await mfHoje(r);
   jn(r);
 } };
@@ -8661,10 +8658,10 @@ function ew(r,e){let t={erroGeral:null,prova:null,total:0,validas:0,erros:[],ima
           <div class="w-40"><label class="label">Sele\xE7\xE3o</label><select class="input" data-selecao="${B.id}" ${mfPode("provas")?"":ot("disabled")}><option value="">Sem sele\xE7\xE3o</option>${(u.facetas.selecoes||[]).map(x=>O`<option ${x===B.selecao?ot("selected"):""}>${x}</option>`)}</select></div>
           ${mfPode("questoes")&&B.selecao==="Autoral"?O`<a href="#/prova-nova?prova=${B.id}" class="btn btn-outline">Gerenciar questões</a>`:""}${mfPode("provas")?O`<button type="submit" class="btn btn-outline">Salvar</button>`:""}
           <button type="button" class="btn btn-ghost px-2 text-rose-700 dark:text-rose-400" data-excluir-prova="${B.id}" data-nome="${B.instituicao} ${mfAno(B)}${B.rotulo?" \xB7 "+B.rotulo:""}" aria-label="Excluir a prova ${B.instituicao} ${mfAno(B)}${B.rotulo?" \xB7 "+B.rotulo:""}" title="Excluir prova"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button>
-        </form>`)}`:O`<p class="muted text-sm">Nenhuma prova importada ainda.</p>`),jn()}catch(u){i.innerHTML=String(O`<p class="text-sm text-rose-600">${u.message}</p>`)}}i.addEventListener("change",async u=>{let l=u.target.closest("[data-selecao]");if(!l)return;try{await ge("definirSelecao",{provaId:l.dataset.selecao,selecao:l.value}),be("Sele\xE7\xE3o salva.","ok",1800)}catch(B){be(B.message,"erro")}}),i.addEventListener("click",u=>{let l=u.target.closest("[data-excluir-prova]");l&&mfExcluirProva(l.dataset.excluirProva,l.dataset.nome,a)}),i.addEventListener("submit",async u=>{u.preventDefault();let l=u.target,B=l.querySelector("button");B.disabled=!0;try{let d=await ge("renomearProva",{provaId:l.dataset.prova,instituicao:l.inst.value.trim(),ano:/^\d{4}$/.test(l.ano.value)?Number(l.ano.value):void 0});be(`Prova renomeada em ${d.questoes} ${d.questoes===1?"quest\xE3o":"quest\xF5es"}.`,"ok"),await a()}catch(d){be(d.message,"erro",6e3),B.disabled=!1}}),a(),r.querySelector("#p-tema").value=e.tema||"auto";async function o(u){try{Ee.prefs=await ge("salvarPrefs",{prefs:u}),Ys(),be("Prefer\xEAncia salva.","ok",1800)}catch(l){be(l.message,"erro")}}r.querySelector("#p-progresso").addEventListener("change",u=>o({manterProgresso:u.target.checked})),r.querySelector("#p-foco").addEventListener("change",u=>o({ocultarFoco:u.target.checked})),r.querySelector("#p-area").addEventListener("change",u=>o({ocultarArea:u.target.checked})),r.querySelector("#p-tema").addEventListener("change",u=>o({tema:u.target.value})),r.querySelector("#p-fonte").addEventListener("change",u=>o({fonte:u.target.value})),r.querySelector("#b-sair").addEventListener("click",()=>{Ki(),location.hash="#/login",location.reload()})}crypto.randomUUID||(crypto.randomUUID=()=>("10000000-1000-4000-8000"+-1e11).replace(/[018]/g,r=>(r^crypto.getRandomValues(new Uint8Array(1))[0]&15>>r/4).toString(16)));Jv();document.addEventListener("bq:erro-nuvem",r=>be("Falha ao salvar na nuvem: "+(r.detail&&r.detail.message||"verifique as regras do Firestore e a conex\xE3o."),"erro",8e3));var ZA={"mf/publica":mfVPublica,"mf/medrats":mfVMedRats,"mf/grupo":mfVGrupo,"mf/convite":mfVConvite,"mf/usuarios":mfVUsuarios,"mf/perfil":mfVPerfil,"mf/reclass":mfVReclass,"mf/provanova":mfVNovaProva,"mf/aulas":mfVAulas,"mf/caderno":mfVCaderno,"mf/disc":mfVDisciplinas,"mf/tema":mfVTema,"mf/temaimp":mfVTemaImportar,"mf/tax":mfVTax,"mf/inicio":mfVInicio,"./views/login.js":Pg,"./views/dashboard.js":Fg,"./views/questoes.js":Lg,"./views/player.js":Gg,"./views/trilhas.js":qg,"./views/simulados.js":Hg,"./views/relatorio.js":Ug,"./views/importar.js":$g,"./views/ajustes.js":Jg},e1=[{re:/^\/login$/,mod:"./views/login.js",publica:!0,nav:null},{re:/^\/$/,mod:"mf/inicio",nav:"inicio"},{re:/^\/metricas$/,mod:"./views/dashboard.js",nav:"metricas"},{re:/^\/questoes$/,mod:"./views/questoes.js",nav:"questoes"},{re:/^\/favoritas$/,mod:"./views/questoes.js",nav:"favoritas",opcoes:{modo:"favoritas"}},{re:/^\/q\/([^/]+)$/,mod:"./views/player.js",nav:"questoes",player:!0,params:["id"]},{re:/^\/sessao\/([^/]+)$/,mod:"./views/player.js",nav:"simulados",player:!0,params:["sessaoId"]},{re:/^\/trilhas$/,mod:"./views/trilhas.js",nav:"trilhas"},{re:/^\/simulados$/,mod:"./views/simulados.js",nav:"simulados"},{re:/^\/relatorio\/([^/]+)$/,mod:"./views/relatorio.js",nav:"simulados",params:["sessaoId"]},{re:/^\/importar$/,mod:"./views/importar.js",nav:"importar"},{re:/^\/ajustes$/,mod:"./views/ajustes.js",nav:"ajustes"},{re:/^\/aulas$/,mod:"mf/aulas",nav:"aulas"},{re:/^\/caderno$/,mod:"mf/caderno",nav:"focos"},{re:/^\/disciplinas$/,mod:"mf/disc",nav:"disciplinas"},{re:/^\/tema\/([^/]+)$/,mod:"mf/tema",nav:"disciplinas",params:["id"]},{re:/^\/tema-importar$/,mod:"mf/temaimp",nav:"disciplinas"},{re:/^\/medrats$/,mod:"mf/medrats",nav:"medrats"},{re:/^\/medrats\/g\/([^/]+)$/,mod:"mf/grupo",nav:"medrats",params:["id"]},{re:/^\/publica\/([^/]+)(?:\/[^/]*)?$/,mod:"mf/publica",nav:"",params:["token"],publica:!0,player:!0},{re:/^\/medrats\/convite\/([^/]+)$/,mod:"mf/convite",nav:"medrats",params:["codigo"],publica:!0},{re:/^\/usuarios$/,mod:"mf/usuarios",nav:"ajustes"},{re:/^\/perfil$/,mod:"mf/perfil",nav:"ajustes"},{re:/^\/reclassificar$/,mod:"mf/reclass",nav:"ajustes"},{re:/^\/prova-nova$/,mod:"mf/provanova",nav:"importar"},{re:/^\/taxonomia$/,mod:"mf/tax",nav:"ajustes"}],nw=[{id:"inicio",href:"#/",icone:"layout-dashboard",rotulo:"In\xEDcio"},{id:"questoes",href:"#/questoes",icone:"list-checks",rotulo:"Quest\xF5es"},{id:"trilhas",href:"#/trilhas",icone:"route",rotulo:"Trilhas"},{id:"disciplinas",href:"#/disciplinas",icone:"layers",rotulo:"Disciplinas",curto:"Discipl."},{id:"simulados",href:"#/simulados",icone:"timer",rotulo:"Simulados"},{id:"aulas",href:"#/aulas",icone:"graduation-cap",rotulo:"Aulas"},{id:"focos",href:"#/caderno",icone:"bookmark",rotulo:"Focos"},{id:"favoritas",href:"#/favoritas",icone:"heart",rotulo:"Favoritas"}],WB=null,cc=0;function t1(){let r=location.hash.replace(/^#/,"")||"/",[e,t]=r.split("?");return{caminho:decodeURI(e)||"/",query:Object.fromEntries(new URLSearchParams(t||""))}}function lc(r){location.hash=r}function YB(){let r=!!Ee.usuario;document.getElementById("shell").innerHTML=String(O`
+        </form>`)}`:O`<p class="muted text-sm">Nenhuma prova importada ainda.</p>`),jn()}catch(u){i.innerHTML=String(O`<p class="text-sm text-rose-600">${u.message}</p>`)}}i.addEventListener("change",async u=>{let l=u.target.closest("[data-selecao]");if(!l)return;try{await ge("definirSelecao",{provaId:l.dataset.selecao,selecao:l.value}),be("Sele\xE7\xE3o salva.","ok",1800)}catch(B){be(B.message,"erro")}}),i.addEventListener("click",u=>{let l=u.target.closest("[data-excluir-prova]");l&&mfExcluirProva(l.dataset.excluirProva,l.dataset.nome,a)}),i.addEventListener("submit",async u=>{u.preventDefault();let l=u.target,B=l.querySelector("button");B.disabled=!0;try{let d=await ge("renomearProva",{provaId:l.dataset.prova,instituicao:l.inst.value.trim(),ano:/^\d{4}$/.test(l.ano.value)?Number(l.ano.value):void 0});be(`Prova renomeada em ${d.questoes} ${d.questoes===1?"quest\xE3o":"quest\xF5es"}.`,"ok"),await a()}catch(d){be(d.message,"erro",6e3),B.disabled=!1}}),a(),r.querySelector("#p-tema").value=e.tema||"auto";async function o(u){try{Ee.prefs=await ge("salvarPrefs",{prefs:u}),Ys(),be("Prefer\xEAncia salva.","ok",1800)}catch(l){be(l.message,"erro")}}r.querySelector("#p-progresso").addEventListener("change",u=>o({manterProgresso:u.target.checked})),r.querySelector("#p-foco").addEventListener("change",u=>o({ocultarFoco:u.target.checked})),r.querySelector("#p-area").addEventListener("change",u=>o({ocultarArea:u.target.checked})),r.querySelector("#p-tema").addEventListener("change",u=>o({tema:u.target.value})),r.querySelector("#p-fonte").addEventListener("change",u=>o({fonte:u.target.value})),r.querySelector("#b-sair").addEventListener("click",()=>{Ki(),location.hash="#/login",location.reload()})}crypto.randomUUID||(crypto.randomUUID=()=>("10000000-1000-4000-8000"+-1e11).replace(/[018]/g,r=>(r^crypto.getRandomValues(new Uint8Array(1))[0]&15>>r/4).toString(16)));Jv();document.addEventListener("bq:erro-nuvem",r=>be("Falha ao salvar na nuvem: "+(r.detail&&r.detail.message||"verifique as regras do Firestore e a conex\xE3o."),"erro",8e3));var ZA={"mf/publica":mfVPublica,"mf/medrats":mfVMedRats,"mf/grupo":mfVGrupo,"mf/convite":mfVConvite,"mf/usuarios":mfVUsuarios,"mf/perfil":mfVPerfil,"mf/reclass":mfVReclass,"mf/provanova":mfVNovaProva,"mf/aulas":mfVAulas,"mf/caderno":mfVCaderno,"mf/disc":mfVDisciplinas,"mf/tema":mfVTema,"mf/temaimp":mfVTemaImportar,"mf/tax":mfVTax,"mf/inicio":mfVInicio,"./views/login.js":Pg,"./views/dashboard.js":Fg,"./views/questoes.js":Lg,"./views/player.js":Gg,"./views/trilhas.js":qg,"./views/simulados.js":Hg,"./views/relatorio.js":Ug,"./views/importar.js":$g,"./views/ajustes.js":Jg},e1=[{re:/^\/login$/,mod:"./views/login.js",publica:!0,nav:null},{re:/^\/$/,mod:"mf/inicio",nav:"inicio"},{re:/^\/metricas$/,mod:"./views/dashboard.js",nav:"metricas"},{re:/^\/questoes$/,mod:"./views/questoes.js",nav:"questoes"},{re:/^\/favoritas$/,mod:"./views/questoes.js",nav:"favoritas",opcoes:{modo:"favoritas"}},{re:/^\/q\/([^/]+)$/,mod:"./views/player.js",nav:"questoes",player:!0,params:["id"]},{re:/^\/sessao\/([^/]+)$/,mod:"./views/player.js",nav:"simulados",player:!0,params:["sessaoId"]},{re:/^\/trilhas$/,mod:"./views/trilhas.js",nav:"trilhas"},{re:/^\/simulados$/,mod:"./views/simulados.js",nav:"simulados"},{re:/^\/relatorio\/([^/]+)$/,mod:"./views/relatorio.js",nav:"simulados",params:["sessaoId"]},{re:/^\/importar$/,mod:"./views/importar.js",nav:"importar"},{re:/^\/ajustes$/,mod:"./views/ajustes.js",nav:"ajustes"},{re:/^\/aulas$/,mod:"mf/aulas",nav:"aulas"},{re:/^\/caderno$/,mod:"mf/caderno",nav:"focos"},{re:/^\/disciplinas$/,mod:"mf/disc",nav:"inicio"},{re:/^\/tema\/([^/]+)$/,mod:"mf/tema",nav:"inicio",params:["id"]},{re:/^\/tema-importar$/,mod:"mf/temaimp",nav:"inicio"},{re:/^\/medrats$/,mod:"mf/medrats",nav:"medrats"},{re:/^\/medrats\/g\/([^/]+)$/,mod:"mf/grupo",nav:"medrats",params:["id"]},{re:/^\/publica\/([^/]+)(?:\/[^/]*)?$/,mod:"mf/publica",nav:"",params:["token"],publica:!0,player:!0},{re:/^\/medrats\/convite\/([^/]+)$/,mod:"mf/convite",nav:"medrats",params:["codigo"],publica:!0},{re:/^\/usuarios$/,mod:"mf/usuarios",nav:"ajustes"},{re:/^\/perfil$/,mod:"mf/perfil",nav:"ajustes"},{re:/^\/reclassificar$/,mod:"mf/reclass",nav:"ajustes"},{re:/^\/prova-nova$/,mod:"mf/provanova",nav:"importar"},{re:/^\/taxonomia$/,mod:"mf/tax",nav:"ajustes"}],nw=[{id:"inicio",href:"#/",icone:"layers",rotulo:"Disciplinas",curto:"Discipl."},{id:"questoes",href:"#/questoes",icone:"list-checks",rotulo:"Quest\xF5es"},{id:"trilhas",href:"#/trilhas",icone:"route",rotulo:"Trilhas"},{id:"simulados",href:"#/simulados",icone:"timer",rotulo:"Simulados"},{id:"aulas",href:"#/aulas",icone:"graduation-cap",rotulo:"Aulas"},{id:"focos",href:"#/caderno",icone:"bookmark",rotulo:"Focos"},{id:"favoritas",href:"#/favoritas",icone:"heart",rotulo:"Favoritas"}],WB=null,cc=0;function t1(){let r=location.hash.replace(/^#/,"")||"/",[e,t]=r.split("?");return{caminho:decodeURI(e)||"/",query:Object.fromEntries(new URLSearchParams(t||""))}}function lc(r){location.hash=r}function YB(){let r=!!Ee.usuario;document.getElementById("shell").innerHTML=String(O`
   <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
     <div class="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">
-      <a href="#/" class="flex shrink-0 items-center gap-2 font-semibold tracking-tight"><img src="logo-peixe.png" alt="" width="28" height="28" class="h-7 w-7 dark:invert"><span>MedFisher</span></a>
+      <a href="#/" class="flex shrink-0 items-center gap-2 font-semibold tracking-tight"><img src="logo-medos.png" alt="" width="28" height="28" class="h-7 w-7 dark:invert"><span>MedOS</span></a>
       ${r?O`
       <nav class="ml-4 hidden items-center gap-1 lg:flex" aria-label="Principal">
         ${nw.map(t=>O`<a href="${t.href}" data-nav="${t.id}" class="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">${t.rotulo}</a>`)}
@@ -8679,7 +8676,7 @@ function ew(r,e){let t={erroGeral:null,prova:null,total:0,validas:0,erros:[],ima
     </div>
   </header>
   ${r?O`<nav id="bottom-nav" class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-950/95" aria-label="Principal (celular)">
-    <ul class="mx-auto grid max-w-lg grid-cols-8">
+    <ul class="mx-auto grid max-w-lg grid-cols-7">
       ${nw.map(t=>O`<li><a href="${t.href}" data-nav="${t.id}" class="flex flex-col items-center gap-0.5 py-2 text-[10px] font-medium text-slate-600 dark:text-slate-400"><i data-lucide="${t.icone}" class="h-5 w-5" aria-hidden="true"></i>${t.curto||t.rotulo}</a></li>`)}
     </ul></nav>`:""}`);let e=document.getElementById("btn-sair");e&&e.addEventListener("click",()=>{Ki(),lc("#/login"),YB()}),jn()}function n1(r){document.querySelectorAll("[data-nav]").forEach(e=>{let t=e.dataset.nav===r;t?e.setAttribute("aria-current","page"):e.removeAttribute("aria-current"),e.classList.toggle("text-brand",t),e.classList.toggle("dark:text-sky-300",t),e.closest("#bottom-nav")?e.classList.toggle("font-semibold",t):(e.classList.toggle("bg-slate-100",t),e.classList.toggle("dark:bg-slate-800",t))})}async function rw(){let r=++cc;if(WB){try{WB()}catch{}WB=null}let{caminho:e,query:t}=t1(),n=e1.find(l=>l.re.test(e)),s=document.getElementById("view");if(!n){s.innerHTML=String(O`<div class="card">Página não encontrada. <a class="underline" href="#/">Voltar ao início</a></div>`);return}if(!n.publica&&!Ee.usuario){mfGuardarDestino();lc("#/login");return}if(n.publica&&Ee.usuario&&e==="/login"){lc("#/");return}document.getElementById("bottom-nav")!==null!==!!Ee.usuario&&YB(),document.body.dataset.rota=n.player?"player":"",n1(n.nav);let a={},o=e.match(n.re);(n.params||[]).forEach((l,B)=>{a[l]=decodeURIComponent(o[B+1])});let u=document.createElement("div");u.innerHTML=String(Wi(3)),s.replaceChildren(u),setTimeout(()=>{r===cc&&s.contains(u)&&u.insertAdjacentHTML("beforeend",'<p class="muted mt-4 text-sm" role="alert">Est\xE1 demorando para carregar. Confira a internet e se as regras do Firestore est\xE3o publicadas; se persistir, recarregue com Ctrl+F5.</p>')},12e3);try{let l=ZA[n.mod];if(r!==cc)return;let B=document.createElement("div");B.className="view-in",s.replaceChildren(B);let d=await l.render(B,{params:a,query:t,opcoes:n.opcoes||{},navegar:lc});if(r!==cc){typeof d=="function"&&d();return}typeof d=="function"&&(WB=d),jn(),window.scrollTo(0,0)}catch(l){if(r!==cc)return;console.error(l),s.innerHTML=String(O`<div class="card border-rose-300"><p class="font-semibold text-rose-700 dark:text-rose-400">Algo deu errado</p><p class="muted mt-1 text-sm">${l.message}</p><button class="btn btn-outline btn-sm mt-3" onclick="location.reload()">Recarregar</button></div>`)}}async function r1(){Ys();try{await FC()}catch(r){be(r.message,"erro",8e3)}if(Ee.usuario&&uo())try{let r=await ge("login");Ee.prefs=r.prefs||{},Ee.perfil=r.perfil||null,Ys(),mfAtualizarTax()}catch(r){r.codigo==="auth"&&Ki()}YB(),window.addEventListener("hashchange",rw),document.addEventListener("bq:auth-expirou",()=>{mfGuardarDestino(),Ki(),YB(),be("Sess\xE3o inv\xE1lida. Entre novamente.","erro"),lc("#/login")}),document.addEventListener("bq:prefs",()=>Ys()),location.hash||(location.hash=Ee.usuario?"#/":"#/login"),rw()}r1();function sw(r){let e=document.getElementById("banner-erro");e||(e=document.createElement("div"),e.id="banner-erro",e.className="fixed inset-x-0 top-0 z-[60] bg-rose-700 px-4 py-2 text-xs text-white",e.addEventListener("click",()=>e.remove()),document.body.append(e)),e.textContent="Erro: "+r+" (toque para fechar)"}window.addEventListener("error",r=>sw(r.message||"desconhecido"));window.addEventListener("unhandledrejection",r=>sw(r.reason&&r.reason.message||String(r.reason)));window.__instalar=null;window.addEventListener("beforeinstallprompt",r=>{r.preventDefault(),window.__instalar=r,document.dispatchEvent(new CustomEvent("bq:pode-instalar"))});window.addEventListener("appinstalled",()=>{window.__instalar=null,document.dispatchEvent(new CustomEvent("bq:pode-instalar"))});"serviceWorker"in navigator&&/^https?:$/.test(location.protocol)&&window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));})();
 /*! Bundled license information:

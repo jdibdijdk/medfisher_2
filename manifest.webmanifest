@@ -1,7 +1,7 @@
 {
-  "name": "MedFisher - Banco de Questões da UEPA",
-  "short_name": "MedFisher",
-  "description": "MedFisher: banco de questões da UEPA para residência médica",
+  "name": "MedOS",
+  "short_name": "MedOS",
+  "description": "MedOS: estudo, questões e disciplinas para residência médica",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
