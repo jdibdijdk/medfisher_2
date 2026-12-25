@@ -4424,7 +4424,7 @@ function taxArvoreTexto_(u, p) {
     a.subareas.forEach(function (s) {
       if (sub && s.nome !== sub) return;
       if (!sub) linhas.push(new Array(base).join('  ') + s.nome);
-      s.focos.forEach(function (f) { linhas.push(new Array((sub ? 0 : base) + 1).join('  ') + f); rec((s.arvore || {})[f], (sub ? 0 : base) + 1); });
+      s.focos.forEach(function (f) { linhas.push(new Array((sub ? 0 : base) + 1).join('  ') + f); if (str_(p.ate) !== 'foco') rec((s.arvore || {})[f], (sub ? 0 : base) + 1); });
     });
   });
   return { texto: linhas.join('\\n') };
@@ -7011,7 +7011,7 @@ var mfVDisciplinas = { render: async function (r, { query: qy }) {
 // ── Importar tema (JSON ou ZIP) e modelo para a IA ──
 const MF_TEMA_MODELO = {
   versao_schema: "tema-1.0", disciplina: "Neurologia",
-  tema: { numero: null, titulo: "Cefaleias", subtitulo: "Migrânea e outras cefaleias primárias", caminho: ["Cefaleias"], focos: [{ area: "Clínica Médica", subarea: "Neurologia", foco: "Cefaleias e Tumores do SNC" }] },
+  tema: { numero: null, titulo: "Cefaleias", subtitulo: "Migrânea e outras cefaleias primárias", caminho: [], focos: [{ area: "Clínica Médica", subarea: "Neurologia", foco: "Cefaleias" }] },
   referencias: [
     { id: 1, autor: "Goadsby PJ", titulo: "Medicina Interna de Harrison — cap. 430: Migrânea (enxaqueca) e outras cefaleias primárias", edicao: "2023", papel: "base", drive_url: "https://drive.google.com/file/d/ID_DO_ARQUIVO/view" },
     { id: 2, autor: "Campbell WW", titulo: "DeJong: O Exame Neurológico — capítulo sobre o tema", edicao: "2014", papel: "complemento_semiologico", drive_url: "https://drive.google.com/file/d/ID_DO_ARQUIVO/view" }
@@ -7059,7 +7059,7 @@ const MF_TEMA_PROMPT = `MODELO PARA IA — tema de disciplina no MedOS
 1. **REFERÊNCIAS:** \`[lista de livros, capítulos, slides, roteiros, resumos, vídeos e links do Drive]\`. A ordem não importa. Se eu marcar uma com "(base)", ela é a base; se não marcar, você escolhe (ETAPA 1).
 2. **ASSUNTO:** \`[ex.: Cefaleias]\`
 
-Todo o resto é decisão sua, e você me informa no relatório: disciplina e subárea (deduza do assunto); \`tema.focos\` com "Área › Subárea › Foco" do MedOS mais próximo (se eu enviar a árvore de temas da disciplina, o **1º nível dela é o foco** e \`tema.caminho\` são os níveis abaixo; se o tema é o próprio foco, \`caminho: []\`); \`tema.numero\`: \`null\`. Não me faça perguntas: decida, faça e relate.
+Todo o resto é decisão sua, e você me informa no relatório: disciplina (deduza do assunto); \`tema.focos\` com a ligação do tema à **hierarquia do MedOS** (Estratégia MED: Área › Subárea › Foco › subfocos); \`tema.caminho\` com os níveis abaixo do foco; \`tema.numero\`: \`null\`. A hierarquia que vale é a que eu enviar (texto indentado: 1º nível = Área, 2º = Subárea, 3º = Foco, 4º em diante = subfocos, sub-subfocos…); sem ela, use o botão "Copiar árvore (texto)" da subárea no MedOS. Use os nomes **exatamente** como estão nela, sem números e sem abreviar. Não me faça perguntas: decida, faça e relate.
 
 ---
 
@@ -7097,8 +7097,9 @@ Você **não é autor**. Não resuma, não parafraseie, não corrija o conteúdo
 2. Copie o texto como está. Pode apenas: desfazer hifenização de quebra de linha, juntar linhas quebradas, corrigir erro óbvio de OCR (confira contra a imagem da página: \`pdftoppm -r 150 -f N -l N\`). Se o OCR veio ruim, **releia a página como imagem** e digite o que está lá.
 3. Cabeçalhos e rodapés de página, números de página e "continua" **não entram**. Notas de rodapé entram como bloco de texto próprio ao final do trecho, com a fonte.
 4. Os títulos do livro viram **subtemas** (\`secoes\`), e os subtítulos viram **subtemas dentro de subtemas**: use \`subsecoes\` (lista, com o mesmo formato de uma seção) para cada nível abaixo, quantos níveis o livro (ou a classificação que eu enviar) tiver, até 6. Ex.: "Cefaleias Primárias" › "Enxaqueca" › "Tratamento Profilático" = uma seção com \`subsecoes\` com \`subsecoes\`. O texto que vem logo abaixo de um título, antes do primeiro subtítulo, fica nos \`blocos\` da própria seção; uma seção que só agrupa outras pode ficar sem \`blocos\`. Se eu enviar uma **classificação/índice em árvore** (ex.: o sumário de um PDF), siga exatamente os nomes e a ordem dela para os níveis. Subtítulos que não valem um subtema (rótulos de uma linha) viram parágrafo só com **negrito** (\`**Título**\`). Subtema muito grande (mais de ~25 blocos ou ~30 mil caracteres) deve ser **dividido** em subtemas menores, na fronteira de um título.
-   - \`tema.caminho\`: lista com o caminho do tema na árvore de classificação, **abaixo do foco** (o foco vai em \`focos\`). Se o tema é o próprio foco (ex.: foco "Cefaleias" e tema "Cefaleias"), use \`[]\`. Se o tema é um subtema dentro do foco, liste os níveis: tema "Neuroanatomia" no foco "Anatomia, Fisiologia e Semiologia Neurológica" → \`["Neuroanatomia"]\`. É isso que liga o tema às questões classificadas por subtema e ao botão **Treinar** de cada subtema. Se eu não enviar árvore, use só o título do tema.
-   - \`subfoco\` (opcional, em qualquer seção): lista com o caminho **abaixo do foco** do subfoco/sub-subfoco do banco de questões que esse trecho cobre (ex.: \`["Neuroanatomia","Meninges"]\`). Ao fim do trecho o MedOS mostra um carrossel com as questões desse subfoco e das divisões dele. Se eu enviar a árvore de classificação, use os nomes exatos dela; sem árvore, omita (vale o título do subtema).
+   - \`tema.focos\`: lista de ligações \`{ "area", "subarea", "foco" }\` com os nomes da hierarquia (área = 1º nível, subárea = 2º, foco = 3º). O \`foco\` é opcional: se o tema cobre a **subárea inteira** (ex.: um tema geral de Cardiologia), envie só \`{ "area", "subarea" }\`. Se o assunto aparece em mais de um lugar da hierarquia, liste todos.
+   - \`tema.caminho\`: lista com o caminho do tema na hierarquia, **abaixo do foco** (4º nível em diante; o foco vai em \`focos\`). Se o tema é o próprio foco (ex.: foco "Cefaleias" e tema "Cefaleias"), use \`[]\`. Se o tema é um subtema dentro do foco, liste os níveis: tema "Neuroanatomia" no foco "Anatomia, Fisiologia e Semiologia Neurológica" → \`["Neuroanatomia"]\`. É isso que liga o tema às questões classificadas por subtema e ao botão **Treinar** de cada subtema. Se eu não enviar árvore, use só o título do tema.
+   - \`subfoco\` (opcional, em qualquer seção): lista com o caminho **abaixo do foco** do subfoco/sub-subfoco do banco de questões que esse trecho cobre (ex.: \`["Neuroanatomia","Meninges"]\`). Ao fim do trecho o MedOS mostra um carrossel com as questões desse subfoco e das divisões dele. Se eu enviar a árvore de classificação, use os nomes exatos dela; sem árvore, omita (vale o título do subtema). Os \`subfoco\` e os \`subtemas\` das questões usam a mesma hierarquia (4º nível em diante).
 5. Preserve **ênfases** do livro: \`**negrito**\`, \`*itálico*\` (nomes científicos, termos em destaque). Letras gregas e unidades como no original (β, ε4, µg, ≥).
 6. Tabelas: reconstrua como \`tabela\` (colunas e linhas) com o título original (ex.: "Tabela 430-3 …"). Verifique linha a linha contra a página. Tabela que o PDF desmontou: refaça lendo a imagem.
 7. Quadros/boxes do livro: \`box_clinico\` com o título e o texto do livro (ver regras abaixo). Tabelas ou listas muito longas podem ficar dentro de \`box_expansivel\` recolhido.
@@ -7256,7 +7257,7 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
         <div class="mt-3 flex flex-col items-start gap-2">
           <button type="button" class="tm-lk" data-cp="tudo"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar pedido + exemplo para a IA</button>
           <button type="button" class="tm-lk" data-cp="json"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar só o exemplo em JSON</button>
-          <button type="button" class="tm-lk" data-cp="focos"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar lista de focos do MedOS</button>
+          <button type="button" class="tm-lk" data-cp="focos"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar hierarquia até o foco (texto)</button>
           <button type="button" class="tm-lk" data-cp="baixar"><i data-lucide="download" class="h-4 w-4" aria-hidden="true"></i>Baixar exemplo (.json)</button>
         </div>
         <details class="mt-4"><summary class="cursor-pointer text-sm font-semibold">Ver o pedido e o exemplo</summary><pre class="tm-pre">${mfTemaModeloTxt()}</pre></details>
@@ -7323,7 +7324,7 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
     if (k === "tudo") return mfCopiar(mfTemaModeloTxt(), "Pedido e exemplo");
     if (k === "json") return mfCopiar(JSON.stringify(MF_TEMA_MODELO, null, 2), "Exemplo em JSON");
     if (k === "baixar") return mfBaixar("exemplo-tema.json", JSON.stringify(MF_TEMA_MODELO, null, 2), "application/json");
-    if (k === "focos") { try { const { focos } = await ge("temaFocos"); mfCopiar("Focos do MedOS (use exatamente estes nomes em tema.focos):\n" + focos.map(f => `${f.area} › ${f.subarea} › ${f.foco}`).join("\n"), "Lista de focos"); } catch (x) { be(x.message, "erro"); } }
+    if (k === "focos") { try { const t = await ge("taxArvoreTexto", { ate: "foco" }); mfCopiar("Hierarquia do MedOS até o foco (1º nível = área, 2º = subárea, 3º = foco). Use exatamente estes nomes em tema.focos (area, subarea, foco). Os níveis abaixo do foco (subfocos) vêm da árvore da subárea, que vou enviar à parte, e vão em tema.caminho:\n" + t.texto, "Hierarquia do MedOS"); } catch (x) { be(x.message, "erro"); } }
   });
 } };
 
