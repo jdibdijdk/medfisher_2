@@ -771,7 +771,7 @@ function aplicarFiltro_(u, filtro) {
     var q = idx[i], id = q[I_ID];
     if (setIds && !setIds[id]) continue;
     if (q[I_ANUL] && !filtro.incluirAnuladas) continue;
-    if (filtro.semBasica && q[I_AREA] === 'Medicina Básica') continue;
+    if (filtro.semBasica && (q[I_AREA] === 'Medicina Básica' || (q[I_AREA] === 'Outros' && q[I_SUB] === 'Ciclo Básico'))) continue;
     if (provas.length && provas.indexOf(q[I_PROVA]) < 0) continue;
     if (mapaSel) {
       var sp = (mapaSel[q[I_PROVA]] || {}).selecao;
@@ -4339,6 +4339,30 @@ function nosHier_(lista, nivel) {
   });
   return out;
 }
+/** "Medicina Básica" (antiga) é o "Ciclo Básico" (Outros › Ciclo Básico): leva as linhas para lá e tira a área antiga da taxonomia t. */
+function migrarBasica_(t) {
+  var B = t.areas.filter(function (a) { return a.nome === 'Medicina Básica'; })[0];
+  var O = t.areas.filter(function (a) { return a.nome === 'Outros'; })[0], C = O && O.subareas.filter(function (s) { return s.nome === 'Ciclo Básico'; })[0];
+  if (!C) return 0;
+  function destino(sub, foco) {
+    var nf = C.focos.indexOf(foco) >= 0 ? foco : (C.focos.indexOf(sub) >= 0 ? sub : (/^Anatomia/.test(sub) ? 'Anatomia' : (/^Farmacologia/.test(sub) ? 'Farmacologia' : null)));
+    if (!nf || C.focos.indexOf(nf) < 0) { nf = 'Ciclo Básico'; if (C.focos.indexOf(nf) < 0) C.focos.push(nf); }
+    return nf;
+  }
+  var n = 0;
+  [['Questoes', 5], ['Aulas', 3], ['Caderno', 3], ['Subfocos', 1], ['TrilhasFoco', 1]].forEach(function (par) {
+    var sh = sh_(par[0]), d = lerTudo_(par[0]), c = par[1];
+    for (var i = 0; i < d.length; i++) {
+      if (String(d[i][c]) !== 'Medicina Básica') continue;
+      var sub = String(d[i][c + 1]);
+      sh.getRange(i + 2, c + 1, 1, 3).setValues([['Outros', 'Ciclo Básico', destino(sub, String(d[i][c + 2]))]]);
+      n++;
+    }
+  });
+  t.areas = t.areas.filter(function (a) { return a.nome !== 'Medicina Básica'; });
+  if (n) invalidarCache_();
+  return n;
+}
 function mesclarNos_(dest, orig) {
   var novos = 0;
   orig.forEach(function (n) {
@@ -4373,8 +4397,6 @@ function taxCarregarHierarquia_(u, p) {
     nNos = novaT.areas.reduce(function (c, a) { return c + 1 + a.subareas.reduce(function (d, s) { return d + 1 + s.focos.length + Object.keys(s.arvore || {}).reduce(function (e, f) { return e + contarNos_(s.arvore[f]); }, 0); }, 0); }, 0);
     var res;
     if (modo === 'substituir') {
-      var basica = antiga.areas.filter(function (a) { return a.nome === 'Medicina Básica'; })[0];   // dos flashcards: continua
-      if (basica && !novaT.areas.some(function (a) { return a.nome === 'Medicina Básica'; })) novaT.areas.push(basica);
       res = novaT;
     } else {
       res = antiga; res.hierarquia = antiga.hierarquia || versao;
@@ -4387,8 +4409,9 @@ function taxCarregarHierarquia_(u, p) {
         });
       });
     }
+    var basicaMov = migrarBasica_(res);
     salvarTax_(res);
-    return { ok: true, modo: modo, areas: res.areas.length, subareas: res.areas.reduce(function (c, a) { return c + a.subareas.length; }, 0), focos: res.areas.reduce(function (c, a) { return c + a.subareas.reduce(function (d, s) { return d + s.focos.length; }, 0); }, 0), nos: nNos };
+    return { ok: true, modo: modo, basicaMovidas: basicaMov, areas: res.areas.length, subareas: res.areas.reduce(function (c, a) { return c + a.subareas.length; }, 0), focos: res.areas.reduce(function (c, a) { return c + a.subareas.reduce(function (d, s) { return d + s.focos.length; }, 0); }, 0), nos: nNos };
   });
 }
 /** Texto indentado (um item por linha) de uma área ou subárea, para colar no pedido à IA. */
@@ -4693,7 +4716,7 @@ async function mfCopiar(texto, rotulo) {
   try { await navigator.clipboard.writeText(texto); be(`${rotulo} copiado.`, "ok"); }
   catch { await pn({ titulo: rotulo, corpo: O`<textarea class="input font-mono text-xs" rows="14" readonly>${texto}</textarea><p class="muted text-xs">Selecione tudo e copie.</p>`, confirmar: "Fechar", cancelar: null }); }
 }
-function mfAreasFlash() { return [...new Set([...Yr, MF_AREA_BASICA])]; }
+function mfAreasFlash() { return Ee.taxonomia && Ee.taxonomia.hierarquia ? [...Yr] : [...new Set([...Yr, MF_AREA_BASICA])]; }
 /** Com a hierarquia carregada, as áreas da lista (selects, métricas…) passam a ser as dela. */
 Object.assign(hh, { "Cirurgia": { icone: "mf-scalpel", bg: "#D5FAF3", fg: "#0F6652" }, "Ginecologia": { icone: "mf-uterus", bg: "#FDEEF4", fg: "#A3315E" }, "Obstetrícia": { icone: "mf-uterus", bg: "#FFF0E3", fg: "#A5471B" }, "Medicina Preventiva": { icone: "mf-briefcase", bg: "#EEEFF9", fg: "#3B3FBF" }, "Outros": { icone: "layers", bg: "#EEF1F4", fg: "#475569" } });
 Object.assign(MF_FUNDO, { "Cirurgia": "#C6F3E8", "Ginecologia": "#FADBE8", "Obstetrícia": "#FBE3D3", "Medicina Preventiva": "#D9DAF7", "Outros": "#E6E9EE" });
