@@ -5,7 +5,7 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: { sans: ['"Averia Libre"', 'ui-sans-serif', 'system-ui', 'sans-serif'], titulo: ['"Sofia Sans Condensed"', '"Averia Libre"', 'sans-serif'] },
-      colors: { brand: { DEFAULT: '#FC4F00', 700: '#C23B00', 100: '#FFD3BF', 50: '#FFF1EA' } }
+      colors: { brand: { DEFAULT: 'rgb(var(--mf-brand-rgb, 252 79 0) / <alpha-value>)', 700: 'rgb(var(--mf-brand-700-rgb, 194 59 0) / <alpha-value>)', 100: 'rgb(var(--mf-brand-100-rgb, 255 211 191) / <alpha-value>)', 50: 'rgb(var(--mf-brand-50-rgb, 255 241 234) / <alpha-value>)' } }
     }
   }
 };
