@@ -408,6 +408,7 @@ var ACOES = {
   taxAdicionarSubarea: taxAdicionarSubarea_,
   taxRenomearFoco: taxRenomearFoco_,
   taxMesclarFoco: taxMesclarFoco_,
+  taxMover: taxMover_,
   taxRemoverFoco: taxRemoverFoco_,
   recategorizarQuestao: recategorizarQuestao_,
   questoesParaClassificar: questoesParaClassificar_,
@@ -549,11 +550,36 @@ function taxSet_() {
   return _tax;
 }
 
+/** "Você quis dizer": nomes da lista parecidos com o digitado (palavras em comum, sem acento nem maiúsculas). */
+function parecidos_(txt, lista) {
+  var norm = function (x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\([^)]*\\)/g, ' ').replace(/[^a-z0-9 ]/g, ' ').split(/\\s+/).filter(function (w) { return w.length > 2 && ['dos', 'das', 'del', 'por', 'com', 'para', 'nas', 'nos'].indexOf(w) < 0; }); };
+  var alvo = norm(txt), pont = [];
+  lista.forEach(function (n) {
+    var w = norm(n), comum = 0;
+    alvo.forEach(function (a) { if (w.some(function (b) { return a === b || (a.length > 4 && b.length > 4 && a.slice(0, 5) === b.slice(0, 5)); })) comum++; });
+    if (comum) pont.push([comum / (alvo.length + w.length - comum), n]);
+  });
+  pont.sort(function (x, y) { return y[0] - x[0]; });
+  return pont.slice(0, 3).map(function (x) { return x[1]; });
+}
+function dicaFoco_(area, sub, foco) {
+  var a = tax_().areas.filter(function (x) { return x.nome === area; })[0], s = a && a.subareas.filter(function (x) { return x.nome === sub; })[0];
+  if (!s) return '';
+  var p = parecidos_(foco, s.focos);
+  if (p.length) return '. Você quis dizer: ' + p.map(function (x) { return '"' + x + '"'; }).join(' ou ') + '? Use o nome exatamente como está na hierarquia (ou crie o foco em Ajustes › Administração › Classificação).';
+  return '. Focos de ' + sub + ': ' + s.focos.slice(0, 12).map(function (x) { return '"' + x + '"'; }).join(', ') + (s.focos.length > 12 ? '…' : '') + '.';
+}
+function dicaSub_(area, sub) {
+  var a = tax_().areas.filter(function (x) { return x.nome === area; })[0];
+  if (!a) return '';
+  var p = parecidos_(sub, a.subareas.map(function (x) { return x.nome; }));
+  return '. ' + (p.length ? 'Você quis dizer: ' + p.map(function (x) { return '"' + x + '"'; }).join(' ou ') + '?' : 'Subáreas de ' + area + ': ' + a.subareas.map(function (x) { return x.nome; }).join(', ') + '.');
+}
 function erroTaxonomia_(area, sub, foco) {
   if (areasValidas_().indexOf(area) < 0) return 'Área inválida: "' + area + '"';
   var t = taxSet_(), k = area + '|' + sub;
-  if (!t[k]) return 'Subárea "' + sub + '" não existe em "' + area + '"';
-  if (!t[k][foco]) return 'Foco "' + foco + '" não existe em "' + area + ' › ' + sub + '"';
+  if (!t[k]) return 'Subárea "' + sub + '" não existe em "' + area + '"' + dicaSub_(area, sub);
+  if (!t[k][foco]) return 'Foco "' + foco + '" não existe em "' + area + ' › ' + sub + '"' + dicaFoco_(area, sub, foco);
   return null;
 }
 
@@ -2489,8 +2515,8 @@ function erroTaxAula_(area, sub, foco) {
   var a = tax_().areas.filter(function (x) { return x.nome === area; })[0];
   if (!a) return 'Área inválida: "' + area + '"';
   var s = a.subareas.filter(function (x) { return x.nome === sub; })[0];
-  if (!s) return 'Subárea "' + sub + '" não existe em "' + area + '"';
-  if (s.focos.indexOf(foco) < 0) return 'Foco "' + foco + '" não existe em "' + area + ' › ' + sub + '"';
+  if (!s) return 'Subárea "' + sub + '" não existe em "' + area + '"' + dicaSub_(area, sub);
+  if (s.focos.indexOf(foco) < 0) return 'Foco "' + foco + '" não existe em "' + area + ' › ' + sub + '"' + dicaFoco_(area, sub, foco);
   return null;
 }
 
@@ -4779,8 +4805,97 @@ function taxRenomearFoco_(u, p) {
     trocarFoco_('Caderno', 3, area, sub, de, para);
     trocarFoco_('Subfocos', 1, area, sub, de, para);
     trocarFoco_('TrilhasFoco', 1, area, sub, de, para);
+    trocarFocosTemas_(area, sub, de, area, sub, para);
     esquecerQuestoes_(q);
     return { taxonomia: tax_(), questoes: q.length, mesclado: existe };
+  });
+}
+
+/** Troca (área, subárea, foco) nos focos dos capítulos (Temas) e das disciplinas. Devolve quantos capítulos mudaram. */
+function trocarFocosTemas_(A, S, F, nA, nS, nF) {
+  var sh = sh_('Temas'), d = lerTudo_('Temas'), n = 0, igual = function (f) { return f && f.area === A && f.subarea === S && f.foco === F; };
+  for (var i = 0; i < d.length; i++) {
+    var fl = jsonOr_(d[i][5], []) || [], mud = false;
+    fl.forEach(function (f) { if (igual(f)) { f.area = nA; f.subarea = nS; f.foco = nF; mud = true; } });
+    if (mud) { sh.getRange(i + 2, 6).setValue(JSON.stringify(fl)); n++; }
+  }
+  var df = discFocos_(), mud2 = false;
+  Object.keys(df).forEach(function (k) { (df[k] || []).forEach(function (f) { if (igual(f)) { f.area = nA; f.subarea = nS; f.foco = nF; mud2 = true; } }); });
+  if (mud2) upsertConfig_('discFocos', JSON.stringify(df));
+  return n;
+}
+
+/**
+ * Move um foco ou subfoco para outro lugar da hierarquia: tornar-se foco de outra subárea (comoFoco) ou subfoco de um foco/subfoco.
+ * As questões que estavam nele (e abaixo dele) seguem junto; o que já existir no destino é mesclado.
+ */
+function taxMover_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var A = str_(p.area), S = str_(p.subarea), F = str_(p.foco), C = caminhoParam_(p.caminho);
+  var A2 = str_(p.paraArea), S2 = str_(p.paraSubarea), F2 = str_(p.paraFoco), P2 = caminhoParam_(p.paraCaminho || []), comoFoco = p.comoFoco === true;
+  var nome = C.length ? C[C.length - 1] : F, mesmo = A === A2 && S === S2;
+  if (areasValidas_().indexOf(A2) < 0) throw erro_('Área de destino inválida: "' + A2 + '"');
+  var prefixo = function (curto, longo) { return curto.length <= longo.length && curto.every(function (x, i) { return longo[i] === x; }); };
+  return comLock_(function () {
+    var t = JSON.parse(JSON.stringify(tax_())), s = subareaTax_(t, A, S), d = subareaTax_(t, A2, S2);
+    if (s.focos.indexOf(F) < 0) throw erro_('Foco de origem não encontrado.');
+    if (!comoFoco) {
+      if (!F2 || d.focos.indexOf(F2) < 0) throw erro_('Escolha o foco de destino.');
+      if (mesmo && F2 === F) {
+        if (!C.length) throw erro_('Um foco não pode ser movido para dentro dele mesmo.');
+        if (prefixo(C, P2)) throw erro_('Um subfoco não pode ser movido para dentro dele mesmo.');
+        if (P2.length === C.length - 1 && prefixo(P2, C)) throw erro_('O subfoco já está nesse lugar.');
+      }
+    } else if (!C.length && mesmo) throw erro_('O foco já está nessa subárea.');
+    // 1) tira da origem (guardando os filhos)
+    var filhos = [];
+    if (!C.length) {
+      if (s.focos.length === 1 && !mesmo) throw erro_('Esse é o único foco da subárea "' + S + '". Crie outro foco nela antes de mover.');
+      filhos = (s.arvore && s.arvore[F]) || [];
+      s.focos.splice(s.focos.indexOf(F), 1);
+      if (s.arvore) delete s.arvore[F];
+    } else {
+      var lo = listaArv_(s, F, C.slice(0, -1), false), io = lo ? lo.map(function (x) { return x.nome; }).indexOf(nome) : -1;
+      if (io >= 0) { filhos = lo[io].filhos; lo.splice(io, 1); }
+    }
+    // 2) põe no destino
+    var novoFoco, prefDest;
+    if (comoFoco) {
+      if (d.focos.indexOf(nome) < 0) d.focos.push(nome);
+      d.arvore = d.arvore || {}; d.arvore[nome] = d.arvore[nome] || [];
+      mesclarNos_(d.arvore[nome], filhos);
+      novoFoco = nome; prefDest = [];
+    } else {
+      var ld = listaArv_(d, F2, P2, true), ex = ld.filter(function (x) { return x.nome === nome; })[0];
+      if (ex) mesclarNos_(ex.filhos, filhos); else ld.push({ nome: nome, filhos: filhos });
+      novoFoco = F2; prefDest = P2.concat(nome);
+    }
+    salvarTax_(t);
+    // 3) leva as questões (e o que mais estiver preso ao foco)
+    var movidas = indice_().filter(function (q) {
+      if (q[I_AREA] !== A || q[I_SUB] !== S || q[I_FOCO] !== F) return false;
+      if (!C.length) return true;
+      var cam = q[I_SUBT] ? q[I_SUBT].split(SEP_ARV) : [];
+      return prefixo(C, cam);
+    });
+    var sq = sh_('Questoes');
+    movidas.forEach(function (q) {
+      var cam = q[I_SUBT] ? q[I_SUBT].split(SEP_ARV) : [], resto = C.length ? cam.slice(C.length) : cam, pos = idMap_()[q[I_ID]];
+      if (pos === undefined) return;
+      sq.getRange(pos + 2, 6, 1, 3).setValues([[A2, S2, novoFoco]]);
+      var novo = (comoFoco && !C.length) ? cam : prefDest.concat(resto);
+      gravarSubtemaQuestao_(q[I_ID], novo);
+    });
+    var ids = movidas.map(function (q) { return q[I_ID]; });
+    var temas = 0;
+    if (!C.length) {
+      var dest = comoFoco ? nome : F2;
+      moverFoco_('Aulas', 3, A, S, F, A2, S2, dest); moverFoco_('Caderno', 3, A, S, F, A2, S2, dest);
+      moverFoco_('Subfocos', 1, A, S, F, A2, S2, dest); moverFoco_('TrilhasFoco', 1, A, S, F, A2, S2, dest);
+      temas = trocarFocosTemas_(A, S, F, A2, S2, dest);
+    }
+    esquecerQuestoes_(ids); _idx = null; _idMap = null;
+    return { ok: true, questoes: ids.length, temas: temas, taxonomia: tax_() };
   });
 }
 
@@ -4807,6 +4922,7 @@ function taxMesclarFoco_(u, p) {
     moverFoco_('Caderno', 3, area, sub, de, nArea, nSub, nFoco);
     moverFoco_('Subfocos', 1, area, sub, de, nArea, nSub, nFoco);
     moverFoco_('TrilhasFoco', 1, area, sub, de, nArea, nSub, nFoco);
+    trocarFocosTemas_(area, sub, de, nArea, nSub, nFoco);
     esquecerQuestoes_(q);
     return { taxonomia: tax_(), questoes: q.length, subareaRemovida: ultimo };
   });
@@ -5244,6 +5360,7 @@ var mfVTax = { render: async function (r) {
     return O`<li class="py-0.5"><div class="flex items-center gap-1.5 rounded-lg px-1 py-1 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/60"><span class="min-w-0 flex-1">${n.nome}</span>${em ? O`<span class="muted shrink-0 text-xs tabular-nums">${em}</span>` : ""}
       <button type="button" class="btn btn-ghost btn-sm px-1.5" data-sf-add data-a="${a}" data-s="${sb}" data-f="${f}" data-c="${dAttr(c)}" title="Novo subfoco dentro de “${n.nome}”" aria-label="Novo subfoco dentro de ${n.nome}"><i data-lucide="plus" class="h-4 w-4" aria-hidden="true"></i></button>
       <button type="button" class="btn btn-ghost btn-sm px-1.5" data-sf-ren data-a="${a}" data-s="${sb}" data-f="${f}" data-c="${dAttr(c)}" title="Renomear" aria-label="Renomear ${n.nome}"><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-ghost btn-sm px-1.5" data-sf-mov data-a="${a}" data-s="${sb}" data-f="${f}" data-c="${dAttr(c)}" title="Mover para outro lugar da hierarquia" aria-label="Mover ${n.nome}"><i data-lucide="arrow-right-left" class="h-4 w-4" aria-hidden="true"></i></button>
       <button type="button" class="btn btn-ghost btn-sm px-1.5" data-sf-rem data-a="${a}" data-s="${sb}" data-f="${f}" data-c="${dAttr(c)}" title="${n.n ? "Em uso: mova as questões antes" : "Remover"}" aria-label="Remover ${n.nome}" ${n.n ? ot("disabled") : ""}><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button></div>
       ${n.filhos.length ? O`<ul class="ml-4 border-l border-slate-200 pl-2 dark:border-slate-700">${n.filhos.map(x => noHtml(x, a, sb, f, c))}</ul>` : ""}</li>`;
   }
@@ -5279,6 +5396,7 @@ var mfVTax = { render: async function (r) {
               return O`<li class="flex items-center gap-2 py-1.5 text-sm"><span class="min-w-0 flex-1">${f}</span><span class="muted shrink-0 text-xs tabular-nums">${nq} ${nq === 1 ? "questão" : "questões"}</span>
                 <button type="button" class="btn btn-ghost btn-sm px-2" data-renomear data-a="${a.nome}" data-s="${s.nome}" data-f="${f}" aria-label="Renomear foco ${f}" title="Renomear"><i data-lucide="pencil" class="h-4 w-4" aria-hidden="true"></i></button>
                 <a class="btn btn-ghost btn-sm px-2" href="#/reclassificar?area=${encodeURIComponent(a.nome)}&subarea=${encodeURIComponent(s.nome)}&foco=${encodeURIComponent(f)}" aria-label="Reclassificar as questões do foco ${f}" title="Reclassificar as questões deste foco"><i data-lucide="list-checks" class="h-4 w-4" aria-hidden="true"></i></a>
+                <button type="button" class="btn btn-ghost btn-sm px-2" data-sf-mov data-a="${a.nome}" data-s="${s.nome}" data-f="${f}" data-c="${dAttr([])}" aria-label="Mover o foco ${f} para outra subárea ou para dentro de outro foco" title="Mover (virar subfoco de outro foco ou mudar de subárea)"><i data-lucide="corner-down-right" class="h-4 w-4" aria-hidden="true"></i></button>
                 <button type="button" class="btn btn-ghost btn-sm px-2" data-mesclar data-a="${a.nome}" data-s="${s.nome}" data-f="${f}" aria-label="Mesclar ou mover o foco ${f} para outro foco" title="Mesclar em outro foco (de qualquer área)"><i data-lucide="arrow-right-left" class="h-4 w-4" aria-hidden="true"></i></button>
                 <button type="button" class="btn btn-ghost btn-sm px-2" data-remover data-a="${a.nome}" data-s="${s.nome}" data-f="${f}" aria-label="Remover foco ${f}" title="${nq ? "Em uso: renomeie ou recategorize antes" : "Remover"}" ${nq ? ot("disabled") : ""}><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i></button></li>${arvoreFoco(a.nome, s.nome, f, b)}`;
             })}</ul>
@@ -5336,13 +5454,28 @@ var mfVTax = { render: async function (r) {
     }
     const cp = ev.target.closest("[data-sf-copiar]");
     if (cp) { ev.preventDefault(); try { const t = await ge("taxArvoreTexto", { area: cp.dataset.a, subarea: cp.dataset.s }); return mfCopiar(t.texto, `Árvore de ${cp.dataset.s}`); } catch (x) { return be(x.message, "erro", 5000); } }
-    let sf = ev.target.closest("[data-sf-add],[data-sf-ren],[data-sf-rem],[data-sf-imp]");
+    let sf = ev.target.closest("[data-sf-add],[data-sf-ren],[data-sf-rem],[data-sf-imp],[data-sf-mov]");
     if (sf) {
       ev.preventDefault();
       const d = sf.dataset, rec = async msg => { dados = await ge("taxonomiaUso"); arv = (await ge("arvoreSubtemas", { vazios: !0 })).areas; msg && be(msg, "ok", 3500); desenhar(); };
       const cam = d.c ? JSON.parse(decodeURIComponent(d.c)) : [];
       if (d.sfImp !== void 0) return pn({ titulo: `Colar árvore em ${d.a} › ${d.s}`, confirmar: "Importar", corpo: O`<p class="muted text-xs">Uma linha por item. Sem recuo = foco; com recuo (espaços ou tab) = subfoco do item de cima. O que já existe é mantido; só entra o que falta.</p><textarea name="texto" class="input font-mono text-xs" rows="14" required placeholder="Cefaleias&#10; Cefaleias Primárias&#10;  Enxaqueca&#10;  Cefaleia em Salvas&#10; Cefaleias Secundárias"></textarea>`,
         onSubmit: async v => { const r = await ge("taxImportarArvore", { area: d.a, subarea: d.s, texto: v.texto }); await rec(`Árvore importada (${Gt(r.novos, "item novo", "itens novos")}).`); } });
+      if (d.sfMov !== void 0) {
+        const nome = cam.length ? cam[cam.length - 1] : d.f, de = [d.a, d.s, d.f, ...cam].join(" › ");
+        return mfModalTax({ titulo: `Mover “${nome}”`, largo: !0, confirmar: "Mover", corpo: O`<p class="text-sm">De: <strong>${de}</strong></p>
+          <p class="muted text-xs">Escolha o novo lugar: o foco e, se quiser, o subfoco que vai recebê-lo. As questões (e o que há abaixo) acompanham; se o nome já existir no destino, os dois são mesclados.</p>
+          ${mfCamposTax({ area: d.a, subarea: d.s, foco: d.f }, (Ee.taxonomia.areas || []).map(x => x.nome), { subfoco: true })}
+          <label class="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" name="comoFoco" class="mt-1 h-4 w-4 accent-brand"><span>Virar <strong>foco</strong> da subárea escolhida (ignora o foco e o subfoco acima)</span></label>`,
+          onSubmit: async v => {
+            const comoFoco = !!v.comoFoco; if (!comoFoco) v = await mfResolverFoco(v);
+            const paraCam = comoFoco || !v.subfoco ? [] : String(v.subfoco).split(" \u203A ");
+            const destino = comoFoco ? `${v.area} › ${v.subarea}` : [v.area, v.subarea, v.foco, ...paraCam].join(" › ");
+            if (!await Ac(`Mover “${nome}” de ${de} para ${destino}? As questões acompanham. Não dá para desfazer.`, { confirmar: "Mover", perigo: !0, titulo: "Mover na hierarquia" })) throw new Error("Cancelado.");
+            const res = await ge("taxMover", { area: d.a, subarea: d.s, foco: d.f, caminho: cam, paraArea: v.area, paraSubarea: v.subarea, paraFoco: comoFoco ? "" : v.foco, paraCaminho: paraCam, comoFoco });
+            await rec(`Movido para ${destino} (${Gt(res.questoes, "questão acompanhou", "questões acompanharam")}).`);
+          } }, { area: d.a, subarea: d.s, foco: d.f });
+      }
       if (d.sfAdd !== void 0) return pn({ titulo: cam.length ? `Novo subfoco em ${cam[cam.length - 1]}` : `Novo subfoco em ${d.f}`, confirmar: "Adicionar", corpo: O`<p class="muted text-xs">${d.a} › ${d.s} › ${d.f}${cam.length ? " › " + cam.join(" › ") : ""}</p><div><label class="label" for="sf-n">Nome</label><input id="sf-n" name="nome" class="input" maxlength="120" required autocomplete="off"></div>`,
         onSubmit: async v => { await ge("taxSubAdicionar", { area: d.a, subarea: d.s, foco: d.f, caminho: cam, nome: v.nome }); await rec("Subfoco adicionado."); } });
       if (d.sfRen !== void 0) return pn({ titulo: "Renomear subfoco", confirmar: "Salvar", corpo: O`<p class="muted text-xs">${d.a} › ${d.s} › ${d.f} › ${cam.join(" › ")}. As questões desse subfoco passam para o novo nome.</p><div><label class="label" for="sf-n">Novo nome</label><input id="sf-n" name="para" class="input" maxlength="120" required value="${cam[cam.length - 1]}"></div>`,
@@ -6706,7 +6839,7 @@ Transforme as questões que eu enviar em UM arquivo JSON no formato do modelo qu
 REGRAS GERAIS
 1. "prova": instituicao (nome), ano (4 dígitos), nome (opcional), selecao ("R1", "R+", "Prova de Título", "UEPA" ou "Autoral"). Em prova Autoral não se usa "ano": use "turma" (ano + semestre de entrada, ex.: "2023B").
 2. Cada item de "questoes" tem: numero (inteiro, único na prova), area, subarea, foco, enunciado, alternativas, gabarito, anulada (true ou false), comentario (resolução) e imagens.
-3. CLASSIFICAÇÃO (hierarquia do MedOS, a da Estratégia MED): "area" = 1º nível (Cirurgia, Clínica Médica, Ginecologia, Medicina Preventiva, Obstetrícia, Pediatria ou Outros); "subarea" = 2º nível (ex.: Cardiologia, Neurologia); "foco" = 3º nível (ex.: "Hipertensão Arterial Sistêmica (HAS)"); "subtema" = lista com os níveis 4, 5, 6… abaixo do foco, do mais geral para o mais específico (ex.: ["Tratamento da Hipertensão arterial"]). Use os nomes exatamente como estão na hierarquia (sem os números), sem abreviar. Se a questão só alcança um nível, pare nele (um "subtema" mais curto ou fora). A hierarquia completa está no arquivo hierarquia-medos.json; em Ajustes › Administração › Classificação, o botão "Copiar árvore (texto)" de cada subárea copia a árvore dela para colar no pedido.
+3. CLASSIFICAÇÃO (hierarquia do MedOS, a da Estratégia MED): "area" = 1º nível (Cirurgia, Clínica Médica, Ginecologia, Medicina Preventiva, Obstetrícia, Pediatria ou Outros); "subarea" = 2º nível (ex.: Cardiologia, Neurologia); "foco" = 3º nível (ex.: "Hipertensão Arterial Sistêmica (HAS)"); "subtema" = lista com os níveis 4, 5, 6… abaixo do foco, do mais geral para o mais específico (ex.: ["Tratamento da Hipertensão arterial"]). Use os nomes exatamente como estão na hierarquia (sem os números), sem abreviar e sem sinônimos: a hierarquia vem no bloco "HIERARQUIA" no fim deste pedido e, se um foco não existir nela, o MedOS aceita a questão mas cria um foco novo — por isso só crie foco novo quando nenhum existente servir. Se a questão só alcança um nível, pare nele (um "subtema" mais curto ou fora). A hierarquia completa está no arquivo hierarquia-medos.json; em Ajustes › Administração › Classificação, o botão "Copiar árvore (texto)" de cada subárea copia a árvore dela para colar no pedido.
 4. QUESTÃO OBJETIVA: de 4 a 6 alternativas, com as letras A, B, C, D, E e F em ordem e sem pular nenhuma. "gabarito" é a letra correta. Questão anulada: "anulada": true.
 5. JUSTIFICATIVA DE CADA ALTERNATIVA: campo "comentario" dentro da própria alternativa (por que está certa ou errada). A resolução geral da questão fica no "comentario" da questão. As duas são opcionais, mas muito úteis.
 6. QUESTÃO DISSERTATIVA (discursiva): "alternativas": [] e a resposta esperada em "gabarito" (texto). O "comentario" pode trazer critérios e explicações.
@@ -6765,6 +6898,28 @@ QUALIDADE
 - Copie o conteúdo fielmente; não resuma.
 - Mantenha o JSON válido: aspas duplas, vírgulas corretas e quebras de linha escritas como \\n dentro dos textos.`;
 
+
+/** Escolha de área/subárea cuja árvore vai junto no prompt copiado (a IA só usa nomes que existem). */
+function mfPickerHier() {
+  const ar = (Ee.taxonomia || { areas: [] }).areas;
+  return O`<div class="mt-3 grid gap-2 sm:grid-cols-2"><div><label class="label" for="hp-area">Hierarquia que vai no prompt</label><select id="hp-area" class="input"><option value="">Toda (áreas, subáreas e focos)</option>${ar.map(a => O`<option>${a.nome}</option>`)}</select></div>
+    <div><label class="label" for="hp-sub">Subárea</label><select id="hp-sub" class="input" disabled><option value="">Toda a área</option></select></div></div>
+    <p class="muted mt-1 text-xs">O prompt já leva essa árvore para a IA usar só nomes que existem. Escolhendo uma subárea, entram também os subfocos.</p>`;
+}
+document.addEventListener("change", ev => {
+  if (ev.target.id !== "hp-area") return;
+  const a = (Ee.taxonomia || { areas: [] }).areas.find(x => x.nome === ev.target.value), sub = document.getElementById("hp-sub");
+  sub.innerHTML = String(O`<option value="">Toda a área</option>${(a ? a.subareas : []).map(x => O`<option>${x.nome}</option>`)}`); sub.disabled = !a;
+});
+/** Bloco "HIERARQUIA" para colar no fim do prompt (tipo: "tema" ou "questao"). */
+async function mfBlocoHierarquia(tipo) {
+  const a = (document.getElementById("hp-area") || {}).value || "", sb = (document.getElementById("hp-sub") || {}).value || "";
+  let t; try { t = (await ge("taxArvoreTexto", { area: a, subarea: sb, ate: sb ? "" : "foco" })).texto; } catch { return ""; }
+  const onde = sb ? `${a} › ${sb} (1º nível = foco; recuos = subfocos)` : a ? `${a} (1º nível = subárea, 2º = foco)` : "todas as áreas (1º nível = área, 2º = subárea, 3º = foco)";
+  const uso = tipo === "tema" ? "tema.focos (area, subarea, foco) e tema.caminho" : "area, subarea, foco e subtema de cada questão";
+  return `\n\n===== HIERARQUIA DO MEDOS: ${onde} =====\nUse EXATAMENTE estes nomes (sem números, sem sinônimos) em ${uso}. Se nada servir, escolha o mais próximo e avise no relatório.\n${t}\n===== Fim da hierarquia =====\n`;
+}
+
 /** Texto para colar na IA: o prompt e, logo depois, o JSON de exemplo. */
 function mfTextoModelo(tipo) {
   const el = document.getElementById(tipo === "seq" ? "exemplo-seq-json" : "exemplo-json");
@@ -6772,10 +6927,10 @@ function mfTextoModelo(tipo) {
   try { json = JSON.stringify(JSON.parse(json), null, 2); } catch {}
   return (tipo === "seq" ? MF_PROMPT_SEQ : MF_PROMPT_GERAL) + "\n\n===== Exemplo (modelo JSON) =====\n" + json + "\n===== Fim do exemplo =====\n";
 }
-document.addEventListener("click", ev => {
+document.addEventListener("click", async ev => {
   const t = ev.target && ev.target.closest && ev.target.closest("[data-modelo-ia],[data-modelo-baixar]");
   if (!t) return;
-  if (t.dataset.modeloIa) return mfCopiar(mfTextoModelo(t.dataset.modeloIa), t.dataset.modeloIa === "seq" ? "Modelo para IA (questões sequenciais)" : "Modelo para IA (provas e questões)");
+  if (t.dataset.modeloIa) return mfCopiar(mfTextoModelo(t.dataset.modeloIa) + await mfBlocoHierarquia("questao"), t.dataset.modeloIa === "seq" ? "Modelo para IA (questões sequenciais)" : "Modelo para IA (provas e questões)");
   const tipo = t.dataset.modeloBaixar, el = document.getElementById(tipo === "seq" ? "exemplo-seq-json" : "exemplo-json");
   if (el) mfBaixar(tipo === "seq" ? "exemplo-sequenciais.json" : "exemplo-questoes.json", el.textContent.trim(), "application/json");
 });
@@ -7481,7 +7636,8 @@ Todo o resto é decisão sua, e você me informa no relatório: disciplina (dedu
 4. **Boxes clínicos:** todo quadro, caixa, "pérola", ponto-chave e caso clínico do livro vira \`box_clinico\` (texto literal, com título e fonte); tabelas ou listas muito longas ficam em \`box_expansivel\`.
 5. **Vídeos:** só demonstração prática de achado ou semiotécnica, trecho curto e verificado (ETAPA 6).
 6. **Nada de conhecimento próprio.** Se algo não puder ser lido, achado ou verificado, não invente: registre no relatório.
-7. **Entregue o ZIP completo.** Capítulo grande? Trabalhe em partes (um título por vez), sem cortar o conteúdo por tamanho, e junte tudo no final. Não entregue só um trecho nem um "resumo do que faria".
+7. **Classificação só com nomes que existem.** A hierarquia do MedOS vem no bloco "HIERARQUIA" no fim deste pedido. \`tema.focos\` (area, subarea, foco) e \`tema.caminho\` usam **exatamente** esses nomes, sem sinônimos (ex.: "Lesão renal aguda (LRA)", nunca "Injúria renal aguda"). Se nenhum foco servir, escolha o mais próximo da lista e avise no relatório: um foco que não exista na lista faz o MedOS recusar o arquivo ("Foco … não existe em …").
+8. **Entregue o ZIP completo.** Capítulo grande? Trabalhe em partes (um título por vez), sem cortar o conteúdo por tamanho, e junte tudo no final. Não entregue só um trecho nem um "resumo do que faria".
 
 ---
 
@@ -7634,7 +7790,7 @@ Execute e corrija até passar tudo:
 - Resumir, parafrasear, "melhorar" a redação, traduzir termos que o livro mantém, completar com conhecimento próprio, inventar doses/valores/IDs/links, criar caso clínico inexistente, criar questão, usar vídeo teórico, deixar bloco sem fonte, entregar ZIP sem conferir imagens.
 
 FORMATAÇÃO: o JSON deve ser entregue dentro do ZIP (arquivo .json na raiz + pasta imagens).`;
-function mfTemaModeloTxt() { return MF_TEMA_PROMPT + "\n\n===== Exemplo (modelo JSON) =====\n" + JSON.stringify(MF_TEMA_MODELO, null, 2) + "\n===== Fim do exemplo =====\n"; }
+function mfTemaModeloTxt(extra) { return MF_TEMA_PROMPT + "\n\n===== Exemplo (modelo JSON) =====\n" + JSON.stringify(MF_TEMA_MODELO, null, 2) + "\n===== Fim do exemplo =====\n" + (extra || ""); }
 
 /** Percorre todos os blocos (inclusive os de dentro de boxes expansíveis). */
 function mfTemaBlocos(doc, fn) { const rec = l => (l || []).forEach(b => { if (b && typeof b === "object") { fn(b); if (Array.isArray(b.blocos)) rec(b.blocos); } }); (doc.secoes || []).forEach(s => rec(s && s.blocos)); }
@@ -7665,8 +7821,9 @@ var mfVTemaImportar = { render: async function (r, { query: qy, embutido, navega
       <div class="tm-imp-m">
         <p class="imp-passo"><span>1</span>Prompt de Capítulos</p>
         <p class="muted text-sm">Cole o pedido e o exemplo em uma IA junto com os livros e o assunto. Ela devolve o ZIP no formato certo: transcrição fiel, uma referência base, boxes só se o livro traz, vídeos curtos de sinais, questões do próprio MedOS.</p>
+        ${mfPickerHier()}
         <div class="mt-3 flex flex-col items-start gap-2">
-          <button type="button" class="btn btn-primary btn-sm" data-cp="tudo"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar prompt de capítulos + exemplo</button>
+          <button type="button" class="btn btn-primary btn-sm" data-cp="tudo"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar prompt de capítulos + exemplo + hierarquia</button>
           <button type="button" class="tm-lk" data-cp="json"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar só o exemplo em JSON</button>
           <button type="button" class="tm-lk" data-cp="focos"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar hierarquia até o foco (texto)</button>
           <button type="button" class="tm-lk" data-cp="baixar"><i data-lucide="download" class="h-4 w-4" aria-hidden="true"></i>Baixar exemplo (.json)</button>
@@ -7744,7 +7901,7 @@ var mfVTemaImportar = { render: async function (r, { query: qy, embutido, navega
   r.addEventListener("click", async e => {
     const cp = e.target.closest("[data-cp]"); if (!cp) return;
     const k = cp.dataset.cp;
-    if (k === "tudo") return mfCopiar(mfTemaModeloTxt(), "Pedido e exemplo");
+    if (k === "tudo") return mfCopiar(mfTemaModeloTxt(await mfBlocoHierarquia("tema")), "Prompt de capítulos, exemplo e hierarquia");
     if (k === "json") return mfCopiar(JSON.stringify(MF_TEMA_MODELO, null, 2), "Exemplo em JSON");
     if (k === "baixar") return mfBaixar("exemplo-tema.json", JSON.stringify(MF_TEMA_MODELO, null, 2), "application/json");
     if (k === "focos") { try { const t = await ge("taxArvoreTexto", { ate: "foco" }); mfCopiar("Hierarquia do MedOS até o foco (1º nível = área, 2º = subárea, 3º = foco). Use exatamente estes nomes em tema.focos (area, subarea, foco). Os níveis abaixo do foco (subfocos) vêm da árvore da subárea, que vou enviar à parte, e vão em tema.caminho:\n" + t.texto, "Hierarquia do MedOS"); } catch (x) { be(x.message, "erro"); } }
@@ -8461,7 +8618,7 @@ var mfVReclass = { render: async function (r, { query: qy }) {
   if (!mfPode("classificacao")) { r.innerHTML = String($n("tag", "Acesso restrito", "Você não tem o poder de reclassificar questões.")); return; }
   await mfAtualizarTax();
   const u = await ge("listarQuestoes", { facetas: true, tamanho: 1 }), provas = ((u.facetas || {}).provas || []).slice().sort((a, b) => a.instituicao.localeCompare(b.instituicao, "pt-BR") || String(mfAno(b)).localeCompare(String(mfAno(a)), "pt-BR", { numeric: !0 }));
-  let f = { provaId: qy.provaId || "", area: qy.area || "", subarea: qy.subarea || "", foco: qy.foco || "" }, ids = [], i = 0, q = null, ab = { area: "", sub: "" }, auto = !0, movendo = !1;
+  let f = { provaId: qy.provaId || "", area: qy.area || "", subarea: qy.subarea || "", foco: qy.foco || "", subfoco: qy.subfoco || "" }, ids = [], i = 0, q = null, ab = { area: "", sub: "", foco: "" }, auto = !0, movendo = !1;
   const lote = { etapa: 1, off: 0, subs: null, sub: "", resp: "", rel: "", total: null, tam: 25 };
   async function loteBusca() {
     const p = { etapa: lote.etapa, offset: lote.off, limite: lote.tam, provaId: f.provaId || undefined };
@@ -8493,13 +8650,23 @@ var mfVReclass = { render: async function (r, { query: qy }) {
   }
   const areasTax = () => (Ee.taxonomia || { areas: [] }).areas;
   async function fila() {
-    const filtro = { incluirAnuladas: !0 }; f.provaId && (filtro.provaId = [f.provaId]); f.area && (filtro.area = [f.area]); f.subarea && (filtro.subarea = [f.subarea]); f.foco && (filtro.foco = [f.foco]);
+    const filtro = { incluirAnuladas: !0 }; f.provaId && (filtro.provaId = [f.provaId]);
+    if (f.area && f.subarea && f.foco && f.subfoco) filtro.arvore = [[f.area, f.subarea, f.foco, f.subfoco].join(" \u203A ")];
+    else { f.area && (filtro.area = [f.area]); f.subarea && (filtro.subarea = [f.subarea]); f.foco && (filtro.foco = [f.foco]); }
     ids = (await ge("listarQuestoes", { filtro, apenasIds: !0, ordem: "prova" })).ids || []; i = 0; await mostrar();
   }
   async function mostrar() {
-    ab = { area: "", sub: "" }; q = null;
+    ab = { area: "", sub: "", foco: "" }; q = null;
     if (ids[i]) { const it = (await ge("buscarQuestao", { ids: [ids[i]], revelar: !0 })).itens[0]; q = it || null; }
     desenhar();
+  }
+  const achatar = (lista, pref, out) => { (lista || []).forEach(n => { const c = pref.concat(n.nome); out.push({ c, t: n.nome, nivel: pref.length }); achatar(n.filhos, c, out); }); return out; };
+  const nosDoFoco = (area, sub, foco) => { const S = (areasTax().find(a => a.nome === area) || { subareas: [] }).subareas.find(x => x.nome === sub); return S && S.arvore && S.arvore[foco] ? achatar(S.arvore[foco], [], []) : []; };
+  function subpainel(fo) {
+    const nos = nosDoFoco(ab.area, ab.sub, fo), cur = q.area === ab.area && q.subarea === ab.sub && q.foco === fo ? (q.subtema || []).join(" \u203A ") : null;
+    return O`<div class="border-t border-slate-100 bg-slate-50/60 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40"><p class="muted mb-1 text-xs">Em que nível de “${fo}” fica esta questão?</p>
+      <ul class="space-y-0.5"><li><button type="button" class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800" data-foco-so="${fo}" ${movendo ? ot("disabled") : ""}><span>Só no foco, sem subfoco</span>${cur === "" ? O`<span class="muted shrink-0 text-xs font-normal">atual</span>` : ""}</button></li>
+      ${nos.map(n => O`<li><button type="button" class="flex w-full items-center justify-between gap-2 rounded-lg py-1.5 pr-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800" style="padding-left:${0.5 + n.nivel * 1.1}rem" data-subf="${n.c.join(" \u203A ")}" ${movendo ? ot("disabled") : ""}><span class="min-w-0">${n.t}</span>${cur === n.c.join(" \u203A ") ? O`<span class="muted shrink-0 text-xs">atual</span>` : ""}</button></li>`)}</ul></div>`;
   }
   function seletor() {
     const tax = areasTax(), aA = tax.find(a => a.nome === ab.area), sA = aA && aA.subareas.find(s => s.nome === ab.sub);
@@ -8507,7 +8674,7 @@ var mfVReclass = { render: async function (r, { query: qy }) {
       <div class="flex flex-wrap gap-2" role="group" aria-label="Área">${tax.map(a => Vt(a.nome, { botao: !0, pressionado: ab.area === a.nome }))}</div>
       ${aA ? O`<div class="flex flex-wrap gap-2" role="group" aria-label="Subárea">${aA.subareas.map(s => O`<button type="button" class="btn btn-outline btn-sm" data-sub="${s.nome}" aria-pressed="${ab.sub === s.nome}">${s.nome}</button>`)}</div>
       <form class="flex flex-wrap gap-2" data-nova-sub><label class="sr-only" for="rc-ns">Nova subárea em ${ab.area}</label><input id="rc-ns" name="sub" class="input min-w-[10rem] flex-1 py-1.5" maxlength="120" placeholder="Nova subárea em ${ab.area}" required><label class="sr-only" for="rc-nsf">Primeiro foco</label><input id="rc-nsf" name="foco" class="input min-w-[10rem] flex-1 py-1.5" maxlength="120" placeholder="Primeiro foco" required><button class="btn btn-outline btn-sm shrink-0" type="submit">Criar e mover</button></form>` : ""}
-      ${sA ? O`<ul class="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">${sA.focos.map(fo => { const atual = q.area === ab.area && q.subarea === ab.sub && q.foco === fo; return O`<li><button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800" data-foco="${fo}" ${movendo ? ot("disabled") : ""}><span class="min-w-0">${fo}</span>${atual ? O`<span class="muted shrink-0 text-xs">atual</span>` : ""}</button></li>`; })}
+      ${sA ? O`<ul class="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">${sA.focos.map(fo => { const atual = q.area === ab.area && q.subarea === ab.sub && q.foco === fo; return O`<li><button type="button" class="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800" data-foco="${fo}" aria-expanded="${ab.foco === fo}" ${movendo ? ot("disabled") : ""}><span class="min-w-0">${fo}</span><span class="flex shrink-0 items-center gap-2">${nosDoFoco(ab.area, ab.sub, fo).length ? O`<span class="muted text-xs">${Gt(nosDoFoco(ab.area, ab.sub, fo).length, "subfoco", "subfocos")} ›</span>` : ""}${atual ? O`<span class="muted text-xs">atual</span>` : ""}</span></button>${ab.foco === fo ? subpainel(fo) : ""}</li>`; })}
         <li class="p-2"><form class="flex gap-2" data-novo-foco><label class="sr-only" for="rc-novo">Novo foco</label><input id="rc-novo" name="foco" class="input py-1.5" maxlength="120" placeholder="Criar novo foco aqui" required><button class="btn btn-outline btn-sm shrink-0" type="submit">Criar e mover</button></form></li></ul>` : ""}
     </div>`;
   }
@@ -8515,14 +8682,15 @@ var mfVReclass = { render: async function (r, { query: qy }) {
     const opP = provas.map(p => O`<option value="${p.id}" ${p.id === f.provaId ? ot("selected") : ""}>${p.instituicao} ${mfAno(p)}${p.selecao ? " · " + p.selecao : ""}</option>`);
     const opA = areasTax().map(a => O`<option ${a.nome === f.area ? ot("selected") : ""}>${a.nome}</option>`);
     const aF = areasTax().find(a => a.nome === f.area), opS = aF ? aF.subareas.map(x => O`<option ${x.nome === f.subarea ? ot("selected") : ""}>${x.nome}</option>`) : [];
-    const sF = aF && aF.subareas.find(x => x.nome === f.subarea), opF = sF ? sF.focos.map(x => O`<option ${x === f.foco ? ot("selected") : ""}>${x}</option>`) : [];
+    const sF = aF && aF.subareas.find(x => x.nome === f.subarea), opF = sF ? sF.focos.map(x => O`<option ${x === f.foco ? ot("selected") : ""}>${x}</option>`) : [], opSf = f.foco ? nosDoFoco(f.area, f.subarea, f.foco) : [];
     r.innerHTML = String(O`
       <div class="flex flex-wrap items-end justify-between gap-3"><div><a href="#/taxonomia" class="btn btn-ghost btn-sm -ml-2"><i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i>Focos e classificação</a><h1 class="h1 mt-1">Reclassificação</h1></div></div>
-      <div class="card mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="card mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div><label class="label" for="rc-prova">Prova</label><select id="rc-prova" class="input"><option value="">Todas as provas (sem as Autorais)</option>${opP}</select></div>
         <div><label class="label" for="rc-area">Área atual</label><select id="rc-area" class="input"><option value="">Qualquer área</option>${opA}</select></div>
         <div><label class="label" for="rc-sub">Subárea atual</label><select id="rc-sub" class="input" ${aF ? "" : ot("disabled")}><option value="">Qualquer subárea</option>${opS}</select></div>
         <div><label class="label" for="rc-foco">Foco atual</label><select id="rc-foco" class="input" ${sF ? "" : ot("disabled")}><option value="">Qualquer foco</option>${opF}</select></div>
+        <div><label class="label" for="rc-subfoco">Subfoco atual</label><select id="rc-subfoco" class="input" ${opSf.length ? "" : ot("disabled")}><option value="">Qualquer subfoco</option>${opSf.map(n => O`<option value="${n.c.join(" \u203A ")}" ${n.c.join(" \u203A ") === f.subfoco ? ot("selected") : ""}>${"\u2003".repeat(n.nivel) + n.t}</option>`)}</select></div>
       </div>
       ${loteHtml()}
       ${q ? O`<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -8531,7 +8699,7 @@ var mfVReclass = { render: async function (r, { query: qy }) {
           <button type="button" class="btn btn-outline btn-sm" id="rc-ant" ${i === 0 ? ot("disabled") : ""}><i data-lucide="chevron-left" class="h-4 w-4" aria-hidden="true"></i>Anterior</button>
           <button type="button" class="btn btn-outline btn-sm" id="rc-prox" ${i >= ids.length - 1 ? ot("disabled") : ""}>Pular<i data-lucide="chevron-right" class="h-4 w-4" aria-hidden="true"></i></button></div></div>
       <article class="card mt-3 space-y-4">
-        <header class="space-y-2"><p class="text-sm font-semibold">${q.instituicao} ${mfAno(q)}${q.selecaoRotulo ? " · " + q.selecaoRotulo : ""} · Questão ${q.numero}</p>${mfCaminho(q)}</header>
+        <header class="space-y-2"><p class="text-sm font-semibold">${q.instituicao} ${mfAno(q)}${q.selecaoRotulo ? " · " + q.selecaoRotulo : ""} · Questão ${q.numero}</p>${mfCaminho(q)}${(q.subtema || []).length ? O`<p class="muted text-xs">Subfoco: ${q.subtema.join(" › ")}</p>` : ""}</header>
         <div class="texto-questao text-[15px] leading-relaxed">${q.enunciado}</div>
         ${Tc((q.imagens || []).filter(x => x.posicao === "enunciado"))}
         ${(q.alternativas || []).length ? O`<ul class="space-y-1.5 text-sm">${q.alternativas.map(a => O`<li class="flex gap-2 ${a.letra === q.gabarito ? "font-semibold" : ""}"><span class="w-5 shrink-0">${a.letra})</span><span class="texto-questao min-w-0">${a.texto}</span></li>`)}</ul>` : ""}
@@ -8539,13 +8707,14 @@ var mfVReclass = { render: async function (r, { query: qy }) {
       <section class="card mt-3" aria-label="Escolha a nova classificação"><h2 class="h2 mb-3">Mover para…</h2>${seletor()}</section>` : $n("tag", "Nenhuma questão neste filtro", "Mude a prova ou a área.")}`);
     jn(r);
   }
-  async function mover(area, sub, foco) {
+  async function mover(area, sub, foco, subtema) {
     movendo = !0;
     try {
-      await ge("recategorizarQuestao", { id: q.id, area, subarea: sub, foco });
-      be(`Movida para ${area} › ${sub} › ${foco}`, "ok", 2500);
+      const p = { id: q.id, area, subarea: sub, foco }; subtema && (p.subtema = subtema);
+      await ge("recategorizarQuestao", p);
+      be(`Movida para ${[area, sub, foco, ...(subtema || [])].join(" › ")}`, "ok", 2500);
       if (auto && i < ids.length - 1) { i++; movendo = !1; return mostrar(); }
-      q.area = area; q.subarea = sub; q.foco = foco; ab = { area: "", sub: "" };
+      q.area = area; q.subarea = sub; q.foco = foco; q.subtema = subtema || []; ab = { area: "", sub: "", foco: "" };
     } catch (x) { be(x.message, "erro", 6000); }
     movendo = !1; desenhar();
   }
@@ -8555,9 +8724,10 @@ var mfVReclass = { render: async function (r, { query: qy }) {
     if (ev.target.id === "rl-etapa") { lote.etapa = Number(ev.target.value); lote.off = 0; lote.sub = ""; lote.total = null; if (lote.etapa === 2) { try { lote.subs = (await ge("questoesParaClassificar", { etapa: 2, provaId: f.provaId || undefined })).subareas; } catch (x) { be(x.message, "erro", 5000); } } return desenhar(); }
     if (ev.target.id === "rl-sub") { lote.sub = ev.target.value; lote.off = 0; lote.total = null; return desenhar(); }
     if (ev.target.id === "rc-prova") { f.provaId = ev.target.value; lote.off = 0; lote.subs = null; fila(); }
-    else if (ev.target.id === "rc-area") { f.area = ev.target.value; f.subarea = ""; f.foco = ""; fila(); }
-    else if (ev.target.id === "rc-sub") { f.subarea = ev.target.value; f.foco = ""; fila(); }
-    else if (ev.target.id === "rc-foco") { f.foco = ev.target.value; fila(); }
+    else if (ev.target.id === "rc-area") { f.area = ev.target.value; f.subarea = ""; f.foco = ""; f.subfoco = ""; fila(); }
+    else if (ev.target.id === "rc-sub") { f.subarea = ev.target.value; f.foco = ""; f.subfoco = ""; fila(); }
+    else if (ev.target.id === "rc-foco") { f.foco = ev.target.value; f.subfoco = ""; fila(); }
+    else if (ev.target.id === "rc-subfoco") { f.subfoco = ev.target.value; fila(); }
     else if (ev.target.id === "rc-auto") auto = ev.target.checked;
   });
   r.addEventListener("click", async ev => {
@@ -8606,9 +8776,15 @@ var mfVReclass = { render: async function (r, { query: qy }) {
     }
     if (t.closest("#rc-ant") && i > 0) { i--; return mostrar(); }
     if (t.closest("#rc-prox") && i < ids.length - 1) { i++; return mostrar(); }
-    if ((b = t.closest("[data-area]"))) { ab = ab.area === b.dataset.area ? { area: "", sub: "" } : { area: b.dataset.area, sub: "" }; return desenhar(); }
-    if ((b = t.closest("[data-sub]"))) { ab.sub = ab.sub === b.dataset.sub ? "" : b.dataset.sub; return desenhar(); }
-    if ((b = t.closest("[data-foco]")) && !movendo) return mover(ab.area, ab.sub, b.dataset.foco);
+    if ((b = t.closest("[data-area]"))) { ab = ab.area === b.dataset.area ? { area: "", sub: "", foco: "" } : { area: b.dataset.area, sub: "", foco: "" }; return desenhar(); }
+    if ((b = t.closest("[data-sub]"))) { ab.sub = ab.sub === b.dataset.sub ? "" : b.dataset.sub; ab.foco = ""; return desenhar(); }
+    if ((b = t.closest("[data-foco-so]")) && !movendo) return mover(ab.area, ab.sub, b.dataset.focoSo, []);
+    if ((b = t.closest("[data-subf]")) && !movendo) return mover(ab.area, ab.sub, ab.foco, b.dataset.subf.split(" \u203A "));
+    if ((b = t.closest("[data-foco]")) && !movendo) {
+      const fo = b.dataset.foco;
+      if (nosDoFoco(ab.area, ab.sub, fo).length) { ab.foco = ab.foco === fo ? "" : fo; return desenhar(); }
+      return mover(ab.area, ab.sub, fo);
+    }
   });
   r.addEventListener("submit", async ev => {
     const fs = ev.target.closest("[data-nova-sub]");
@@ -10096,6 +10272,7 @@ async function WA(r,emb){await mfAtualizarTax();let e=Zv(Ee.taxonomia),t=null,n=
 
   <section class="card mt-5" aria-labelledby="t-modelos"><p class="imp-passo"><span>1</span><span id="t-modelos">Prompt de Questões</span></p>
     <p class="muted text-sm">Copie o prompt, cole na IA (ChatGPT, Claude, Gemini…) e envie junto as questões. O texto copiado já traz as instruções e, logo abaixo, o <strong>Exemplo</strong> em JSON: negrito, itálico, imagens no meio do texto (inclusive na justificativa de cada alternativa e na resolução), alternativas de A a F e questões dissertativas.</p>
+    ${mfPickerHier()}
     <div class="mt-3 flex flex-wrap gap-2">
       <button type="button" class="btn btn-primary btn-sm" data-modelo-ia="geral"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar prompt — provas e questões</button>
       <button type="button" class="btn btn-outline btn-sm" data-modelo-ia="seq"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar prompt — questões sequenciais</button>
