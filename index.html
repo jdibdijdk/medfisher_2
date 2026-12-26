@@ -354,6 +354,7 @@ var ACOES = {
   renomearProva: renomearProva_,
   excluirProva: excluirProva_,
   excluirQuestao: excluirQuestao_,
+  excluirTodasQuestoes: excluirTodasQuestoes_,
   renomearTrilha: renomearTrilha_,
   renomearSessao: renomearSessao_,
   excluirSessao: excluirSessao_,
@@ -1855,6 +1856,36 @@ function excluirQuestao_(u, p) {
     }
   });
   return { id: id, provaId: provaId, restam: restam };
+}
+
+/** Apaga TODAS as questões (e respostas, favoritas, anotações, reportes e caderno ligados a elas). Só o administrador, com confirmação escrita. */
+function excluirTodasQuestoes_(u, p) {
+  exigirAdmin_(u);
+  if (str_(p.confirmacao) !== 'EXCLUIR TUDO') throw erro_('Confirmação incorreta. Digite EXCLUIR TUDO.');
+  var manter = p.manterAutorais === true, sel = selecaoDasProvas_(), ids = {}, n = 0, provas = {};
+  indice_().forEach(function (q) {
+    if (manter && (sel[q[I_PROVA]] || {}).selecao === 'Autoral') return;
+    ids[q[I_ID]] = 1; provas[q[I_PROVA]] = 1; n++;
+  });
+  if (!n) return { questoes: 0, provas: 0 };
+  comLock_(function () {
+    limparAba_('Questoes', function (r) { return ids[String(r[0])] === 1; });
+    ['Respostas', 'Favoritas', 'Anotacoes', 'Reportes'].forEach(function (aba) { limparAba_(aba, function (r) { return ids[String(r[1])] === 1; }); });
+    limparAba_('Caderno', function (r) { return ids[String(r[2])] === 1; });
+    var ms = selecoesSalvas_(), mt = turmasSalvas_();
+    Object.keys(provas).forEach(function (pv) { delete ms[pv]; delete mt[pv]; });
+    upsertConfig_('selecoes', JSON.stringify(ms)); upsertConfig_('turmas', JSON.stringify(mt));
+    invalidarCache_();
+    for (var k = 1; k <= MAX_USUARIOS; k++) invalidarEstado_((k < 10 ? '0' : '') + k);
+  });
+  return { questoes: n, provas: Object.keys(provas).length };
+}
+/** Apaga de uma aba as linhas que satisfazem o teste, reescrevendo o resto em bloco (muito mais rápido que linha a linha). */
+function limparAba_(nome, apagar) {
+  var sh = sh_(nome), d = lerTudo_(nome), i, algum = false;
+  for (i = 0; i < d.length; i++) if (apagar(d[i])) { algum = true; break; }
+  if (!algum) return;
+  for (i = d.length - 1; i >= 0; i--) if (apagar(d[i])) sh.deleteRow(i + 2);
 }
 
 function excluirProva_(u, p) {
@@ -4627,10 +4658,11 @@ function reclassificarLote_(u, p) {
       var q = idx[map[id]];
       if (q[I_AREA] === area && q[I_SUB] === sub && q[I_FOCO] === foco && (q[I_SUBT] || '') === cam.join(SEP_ARV)) { igual++; return; }
       a++;
-      if (!p.simular) feitos.push({ id: id, pos: map[id], area: area, sub: sub, foco: foco, cam: cam });
+      if (!p.simular) feitos.push({ id: id, pos: map[id], area: area, sub: sub, foco: foco, cam: cam, conf: ({ alta: 1, media: 1, baixa: 1 })[str_(it.confianca).toLowerCase()] ? str_(it.confianca).toLowerCase() : '' });
     });
     feitos.forEach(function (f) {
       sh_('Questoes').getRange(f.pos + 2, 6, 1, 3).setValues([[f.area, f.sub, f.foco]]);
+      if (f.conf) sh_('Questoes').getRange(f.pos + 2, 15).setValue(f.conf);
       gravarSubtemaQuestao_(f.id, f.cam);
     });
     if (feitos.length) { esquecerQuestoes_(feitos.map(function (f) { return f.id; })); _idx = null; _idMap = null; }
@@ -8036,6 +8068,22 @@ async function mfUploadImgQuestao(qid, nome, file) {
 
 // ── Modo Reclassificação (só usuário 02) ──
 
+/** Apaga o banco de questões inteiro (só o administrador), com confirmação escrita. */
+function mfExcluirTudo() {
+  pn({ titulo: "Excluir todas as questões", confirmar: "Excluir tudo", corpo: O`<div class="space-y-3 text-sm">
+    <p class="font-semibold text-rose-700 dark:text-rose-400">Isso apaga TODAS as questões do banco, com as respostas, favoritas, anotações, reportes e itens do caderno ligados a elas. Não dá para desfazer.</p>
+    <p class="muted">Faça antes o backup do banco (Ajustes › Exportar). Aulas, temas, disciplinas e a classificação não são apagados.</p>
+    <label class="flex items-center gap-2"><input type="checkbox" name="manter" class="h-4 w-4 accent-brand"> Manter as provas Autorais (criadas por você)</label>
+    <div><label class="label" for="ex-conf">Para confirmar, digite EXCLUIR TUDO</label><input id="ex-conf" name="conf" class="input" autocomplete="off" required></div></div>`,
+    onSubmit: async v => {
+      if (String(v.conf || "").trim() !== "EXCLUIR TUDO") throw new Error("Digite exatamente EXCLUIR TUDO para confirmar.");
+      const manter = !!(document.querySelector("dialog[open] [name=manter]") || {}).checked;
+      const res = await ge("excluirTodasQuestoes", { confirmacao: "EXCLUIR TUDO", manterAutorais: manter });
+      be(`${res.questoes} questões excluídas (${res.provas} provas).`, "ok", 6000);
+      setTimeout(() => location.reload(), 1200);
+    } });
+}
+
 /** Pedido para a IA reclassificar questões já importadas na hierarquia do MedOS (etapa 1: área › subárea › foco; etapa 2: subfocos). */
 const MF_PROMPT_CLASSIF = `MODELO PARA IA — reclassificar questões na hierarquia do MedOS (Estratégia MED)
 
@@ -8091,7 +8139,10 @@ var mfVReclass = { render: async function (r, { query: qy }) {
       <label class="label mt-4" for="rl-resp">Resposta da IA (JSON)</label>
       <textarea id="rl-resp" class="input min-h-[8rem] font-mono text-xs" spellcheck="false" placeholder='{"classificacoes":[{"id":"…","area":"…","subarea":"…","foco":"…","subtema":[],"confianca":"alta"}]}'>${lote.resp}</textarea>
       <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-outline btn-sm" id="rl-ver">Verificar</button><button type="button" class="btn btn-primary btn-sm" id="rl-apl">Aplicar</button></div>
-      <div id="rl-rel" class="mt-3 text-sm" aria-live="polite">${lote.rel}</div></details>`;
+      <div id="rl-rel" class="mt-3 text-sm" aria-live="polite">${lote.rel}</div>
+      <div class="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800"><p class="text-sm font-semibold">Aplicar um arquivo de classificações</p><p class="muted text-xs">Para um arquivo grande (todas as questões de uma vez), no mesmo formato da resposta da IA. É aplicado em lotes de 300.</p>
+        <div class="mt-2 flex flex-wrap items-center gap-2"><label class="sr-only" for="rl-arq">Arquivo de classificações</label><input id="rl-arq" type="file" accept=".json,application/json" class="input max-w-xs py-1.5"><button type="button" class="btn btn-outline btn-sm" id="rl-arq-ver">Verificar arquivo</button><button type="button" class="btn btn-primary btn-sm" id="rl-arq-apl">Aplicar arquivo</button></div>
+        <div id="rl-arq-rel" class="mt-3 text-sm" aria-live="polite"></div></div></details>`;
   }
   const loteLer = () => { const x = r.querySelector("#rl-resp").value.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim(); if (!x) throw new Error("Cole a resposta da IA."); try { return JSON.parse(x); } catch (e) { throw new Error("O texto colado não é um JSON válido: " + e.message); } };
   function loteRel(res, aplicou) {
@@ -8182,6 +8233,24 @@ var mfVReclass = { render: async function (r, { query: qy }) {
         await mfCopiar(`${MF_PROMPT_CLASSIF}\n\n===== ${ctx.split("\n")[0]}\n${ctx.split("\n").slice(1).join("\n")}\n===== QUESTÕES (${res.itens.length} de ${res.total}; ETAPA ${lote.etapa}) =====\n${JSON.stringify({ questoes: res.itens })}\n===== FIM =====`, `Lote de ${res.itens.length} questões`);
         desenhar();
       } catch (x) { be(x.message, "erro", 6000); }
+      return;
+    }
+    if (t.closest("#rl-arq-ver") || t.closest("#rl-arq-apl")) {
+      const aplicar = !!t.closest("#rl-arq-apl"), alvo = r.querySelector("#rl-arq-rel"), msg = tx => { const p = document.createElement("p"); p.textContent = tx; alvo.replaceChildren(p); };
+      try {
+        const arq = r.querySelector("#rl-arq").files[0]; if (!arq) throw new Error("Escolha o arquivo JSON.");
+        let doc; try { doc = JSON.parse((await arq.text()).replace(/^\ufeff/, "")); } catch (e) { throw new Error("O arquivo não é um JSON válido: " + e.message); }
+        const lista = Array.isArray(doc) ? doc : (doc.classificacoes || doc.itens);
+        if (!Array.isArray(lista) || !lista.length) throw new Error("Não achei a lista \"classificacoes\" no arquivo.");
+        const tot = { aplicadas: 0, semMudanca: 0, erros: [], avisos: [] };
+        for (let k = 0; k < lista.length; k += 300) {
+          msg(`${aplicar ? "Aplicando" : "Verificando"}… ${Math.min(k + 300, lista.length)} de ${lista.length}`);
+          const res = await ge("reclassificarLote", { itens: lista.slice(k, k + 300), simular: !aplicar });
+          tot.aplicadas += res.aplicadas; tot.semMudanca += res.semMudanca; tot.erros.push(...res.erros); tot.avisos.push(...res.avisos);
+        }
+        alvo.innerHTML = loteRel(tot, aplicar);
+        if (aplicar) { lote.off = 0; lote.total = null; await fila(); r.querySelector("#rl-arq-rel").innerHTML = loteRel(tot, true); }
+      } catch (x) { msg(x.message); }
       return;
     }
     if (t.closest("#rl-ver") || t.closest("#rl-apl")) {
@@ -9526,12 +9595,13 @@ function ew(r,e){let t={erroGeral:null,prova:null,total:0,validas:0,erros:[],ima
 
   ${mfAdmin()||mfPode("classificacao")?mfSecAj("aj|gestao","wrench","Administração",!1,O`<div class="divide-y divide-slate-100 dark:divide-slate-800">
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0"><div><p class="text-sm font-semibold">Usuários</p><p class="muted text-xs">Cadastrar, dar poderes de Editor e ver o estudo de cada pessoa.</p></div><a href="#/usuarios" class="btn btn-outline btn-sm"><i data-lucide="users" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div>`:""}
+    ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Excluir todas as questões</p><p class="muted text-xs">Apaga o banco de questões inteiro, com respostas, favoritas e anotações delas. Não dá para desfazer (faça o backup antes).</p></div><button type="button" class="btn btn-outline btn-sm text-rose-700 dark:text-rose-400" id="aj-excluir-tudo"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir todas</button></div>`:""}
     ${mfPode("classificacao")?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0"><div><p class="text-sm font-semibold">Classificação</p><p class="muted text-xs">Áreas, subáreas, focos e subfocos.</p></div><div class="flex flex-wrap gap-2"><a href="#/reclassificar" class="btn btn-outline btn-sm"><i data-lucide="list-checks" class="h-4 w-4" aria-hidden="true"></i>Reclassificar</a><a href="#/taxonomia" class="btn btn-outline btn-sm"><i data-lucide="tag" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div>`:""}
   </div>`):""}
 
   ${mfSecAj("aj|provas","file-text","Nomes das provas",!1,O`<div id="provas" class="space-y-4"><p class="muted text-sm">Carregando…</p></div>`)}
 
-  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
+  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);r.addEventListener("click",ev=>{ev.target.closest("#aj-excluir-tudo")&&mfExcluirTudo()});function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
         <form data-prova="${B.id}" class="flex flex-wrap items-end gap-2">
           <div class="min-w-[12rem] flex-1"><label class="label">Nome da prova <span class="muted font-normal">(${B.total} ${B.total===1?"quest\xE3o":"quest\xF5es"})</span></label><input name="inst" class="input" maxlength="120" value="${B.instituicao}" required ${mfPode("provas")?"":ot("readonly")}></div>
           <div class="w-24"><label class="label">${B.turma?"Turma":"Ano"}</label><input name="ano" class="input" inputmode="numeric" maxlength="6" value="${mfAno(B)}" required ${mfPode("provas")&&!B.turma?"":ot("readonly")}></div>
