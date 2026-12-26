@@ -403,6 +403,8 @@ var ACOES = {
   taxMesclarFoco: taxMesclarFoco_,
   taxRemoverFoco: taxRemoverFoco_,
   recategorizarQuestao: recategorizarQuestao_,
+  questoesParaClassificar: questoesParaClassificar_,
+  reclassificarLote: reclassificarLote_,
   importarLote: importarLote_,
   uploadImagem: uploadImagem_,
   temaListar: temaListar_,
@@ -4555,6 +4557,87 @@ function recategorizarQuestao_(u, p) {
   });
 }
 
+
+// ── Reclassificação em lote com IA ──
+/** Texto limpo e curto de uma questão, para a IA classificar. */
+function resumoQuestaoIA_(q) {
+  var alts = (q.alternativas || []).map(function (a) { return a.letra + ') ' + String(a.texto || '').slice(0, 280); }).join(' | ');
+  return {
+    id: q.id, prova: q.provaNome || (q.instituicao + ' ' + q.ano), numero: q.numero,
+    enunciado: String(q.enunciado || '').slice(0, 1400), alternativas: alts, gabarito: q.gabarito,
+    classificacao_atual: [q.area, q.subarea, q.foco].concat(q.subtema || []).join(' > ')
+  };
+}
+/**
+ * Questões para a IA classificar.
+ * etapa 1: as que ainda não estão na hierarquia (área › subárea › foco inválidos), ou todas com p.todas;
+ * etapa 2: as que já estão na hierarquia mas sem subfoco, de UMA subárea (p.area + p.subarea); devolve também a árvore dela.
+ * Sem p.subarea na etapa 2, devolve só a contagem de pendentes por subárea.
+ */
+function questoesParaClassificar_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var etapa = Number(p.etapa) === 2 ? 2 : 1, idx = indice_(), t = taxSet_(), provaId = str_(p.provaId);
+  var off = Math.max(0, Number(p.offset) || 0), lim = Math.min(60, Math.max(1, Number(p.limite) || 30));
+  var area = str_(p.area), sub = str_(p.subarea), ids = [], cont = {};
+  for (var i = 0; i < idx.length; i++) {
+    var q = idx[i];
+    if (provaId && q[I_PROVA] !== provaId) continue;
+    var ok = !!(t[q[I_AREA] + '|' + q[I_SUB]] && t[q[I_AREA] + '|' + q[I_SUB]][q[I_FOCO]]);
+    if (etapa === 1) { if (p.todas || !ok) ids.push(q[I_ID]); continue; }
+    if (!ok || q[I_SUBT]) continue;
+    var k = q[I_AREA] + ' > ' + q[I_SUB];
+    cont[k] = (cont[k] || 0) + 1;
+    if (area && sub && q[I_AREA] === area && q[I_SUB] === sub) ids.push(q[I_ID]);
+  }
+  if (etapa === 2 && !(area && sub)) {
+    return { etapa: 2, subareas: Object.keys(cont).sort().map(function (k) { return { nome: k, n: cont[k] }; }), total: Object.keys(cont).reduce(function (c, k) { return c + cont[k]; }, 0) };
+  }
+  var fatia = ids.slice(off, off + lim), itens = questoes_(fatia).filter(Boolean).map(resumoQuestaoIA_);
+  var res = { etapa: etapa, total: ids.length, offset: off, itens: itens, proximo: off + lim < ids.length ? off + lim : null };
+  if (etapa === 2) res.arvore = taxArvoreTexto_(u, { area: area, subarea: sub }).texto;
+  return res;
+}
+function acharNoCaminho_(lista, nome) {
+  var n = String(nome).toLowerCase();
+  return (lista || []).filter(function (x) { return String(x.nome).toLowerCase() === n; })[0] || null;
+}
+/** Aplica [{id, area, subarea, foco, subtema?}]. Com p.simular só confere. O subtema é ajustado ao que existe na árvore do foco. */
+function reclassificarLote_(u, p) {
+  exigirPoder_(u, 'classificacao');
+  var itens = Array.isArray(p.itens) ? p.itens : (p.itens && Array.isArray(p.itens.classificacoes) ? p.itens.classificacoes : null);
+  if (!itens) throw erro_('Esperado uma lista "classificacoes" (ou "itens") com id, area, subarea e foco.');
+  if (itens.length > 300) throw erro_('No máximo 300 questões por vez.');
+  return comLock_(function () {
+    var map = idMap_(), idx = indice_(), t = tax_(), erros = [], avisos = [], a = 0, igual = 0, feitos = [];
+    itens.forEach(function (it) {
+      var id = str_(it && it.id);
+      if (map[id] === undefined) { erros.push({ id: id, erro: 'Questão não encontrada.' }); return; }
+      var area = str_(it.area), sub = str_(it.subarea), foco = str_(it.foco), e = erroTaxonomia_(area, sub, foco);
+      if (e) { erros.push({ id: id, erro: e }); return; }
+      var cam = [], r = subtemaCaminho_(it.subtema);
+      if (r.erro) { erros.push({ id: id, erro: r.erro }); return; }
+      var S = subareaTax_(t, area, sub), lista = (S.arvore || {})[foco] || [], ok = [], pedido = r.ok;
+      for (var j = 0; j < pedido.length; j++) {
+        var no = acharNoCaminho_(lista, pedido[j]);
+        if (!no) break;
+        ok.push(no.nome); lista = no.filhos;
+      }
+      if (ok.length < pedido.length) avisos.push({ id: id, aviso: 'Subfoco fora da hierarquia: "' + pedido.slice(ok.length).join(' > ') + '" (mantido até "' + (ok.join(' > ') || foco) + '").' });
+      cam = ok;
+      var q = idx[map[id]];
+      if (q[I_AREA] === area && q[I_SUB] === sub && q[I_FOCO] === foco && (q[I_SUBT] || '') === cam.join(SEP_ARV)) { igual++; return; }
+      a++;
+      if (!p.simular) feitos.push({ id: id, pos: map[id], area: area, sub: sub, foco: foco, cam: cam });
+    });
+    feitos.forEach(function (f) {
+      sh_('Questoes').getRange(f.pos + 2, 6, 1, 3).setValues([[f.area, f.sub, f.foco]]);
+      gravarSubtemaQuestao_(f.id, f.cam);
+    });
+    if (feitos.length) { esquecerQuestoes_(feitos.map(function (f) { return f.id; })); _idx = null; _idMap = null; }
+    return { ok: true, simulado: !!p.simular, aplicadas: a, semMudanca: igual, erros: erros, avisos: avisos };
+  });
+}
+
 // ───────────────────────────── Flashcards ─────────────────────────────
 
 
@@ -7952,11 +8035,70 @@ async function mfUploadImgQuestao(qid, nome, file) {
 }
 
 // ── Modo Reclassificação (só usuário 02) ──
+
+/** Pedido para a IA reclassificar questões já importadas na hierarquia do MedOS (etapa 1: área › subárea › foco; etapa 2: subfocos). */
+const MF_PROMPT_CLASSIF = `MODELO PARA IA — reclassificar questões na hierarquia do MedOS (Estratégia MED)
+
+PAPEL
+Você é um classificador de questões de residência médica. Recebe (1) uma parte da hierarquia de classificação do MedOS e (2) um lote de questões em JSON. Para cada questão, devolve onde ela se encaixa na hierarquia. Você não corrige nem reescreve questões; só classifica.
+
+A HIERARQUIA (1º nível em diante, cada recuo é um nível)
+- 1º nível = "area" (Cirurgia, Clínica Médica, Ginecologia, Medicina Preventiva, Obstetrícia, Pediatria, Outros).
+- 2º nível = "subarea" (ex.: Cardiologia, Neurologia).
+- 3º nível = "foco" (ex.: Hipertensão Arterial Sistêmica (HAS)).
+- 4º nível em diante = "subtema": lista com os níveis abaixo do foco, do mais geral ao mais específico (ex.: ["Tratamento da Hipertensão arterial"]).
+- "Ciclo Básico" (anatomia, fisiologia, farmacologia, patologia, microbiologia, bioestatística etc.) fica em "Outros" › "Ciclo Básico".
+
+COMO DECIDIR
+1. Leia o enunciado, as alternativas e o gabarito. Classifique pelo CONHECIMENTO que a questão cobra (o que é preciso saber para acertar), não pelo cenário. Ex.: caso de gestante com HAS cobrando a conduta anti-hipertensiva é "Obstetrícia", não "Cardiologia", se o foco da hierarquia de Obstetrícia for o que cobre isso.
+2. A "classificacao_atual" é a classificação antiga (de outro sistema). Serve só de pista; ela pode estar errada ou não existir na hierarquia nova.
+3. Use SOMENTE nomes que existem na hierarquia enviada, copiados letra por letra (acentos, siglas, parênteses), sem números e sem abreviar. Nunca invente nome de área, subárea, foco ou subtema.
+4. Se a questão não se encaixa bem em nenhum foco, escolha o foco mais próximo e marque "confianca": "baixa". Se ficou em dúvida entre dois, escolha um e marque "media". Se tem certeza, "alta".
+5. "subtema": só preencha quando a hierarquia enviada tiver os níveis abaixo do foco (ETAPA 2). Vá até o nível mais específico que a questão cobra de fato; pare antes se o nível seguinte for incerto. Na ETAPA 1 devolva "subtema": [].
+6. Uma questão, uma classificação. Não repita nem pule "id": a lista de saída tem o mesmo número de itens que o lote.
+
+ETAPAS
+- ETAPA 1 (área › subárea › foco): você recebe a hierarquia até o foco e escolhe "area", "subarea" e "foco".
+- ETAPA 2 (subfocos): você recebe a árvore completa de UMA subárea (foco no 1º recuo, subfocos abaixo) e as questões dela. Mantenha "area" e "subarea" iguais aos de "classificacao_atual"; confirme ou corrija o "foco" (só entre os da árvore) e preencha o "subtema".
+
+SAÍDA
+Devolva APENAS um JSON válido (UTF-8, aspas duplas), sem comentários e sem texto fora dele, neste formato:
+{"classificacoes":[{"id":"<id da questão>","area":"","subarea":"","foco":"","subtema":[],"confianca":"alta"}]}
+- "id": exatamente o recebido.
+- "confianca": "alta", "media" ou "baixa".
+Se o JSON for grande, entregue-o em um arquivo .json para baixar. Depois do JSON (fora dele), liste em uma linha os ids de confiança "media" ou "baixa".`;
+
 var mfVReclass = { render: async function (r, { query: qy }) {
   if (!mfPode("classificacao")) { r.innerHTML = String($n("tag", "Acesso restrito", "Você não tem o poder de reclassificar questões.")); return; }
   await mfAtualizarTax();
   const u = await ge("listarQuestoes", { facetas: true, tamanho: 1 }), provas = ((u.facetas || {}).provas || []).slice().sort((a, b) => a.instituicao.localeCompare(b.instituicao, "pt-BR") || String(mfAno(b)).localeCompare(String(mfAno(a)), "pt-BR", { numeric: !0 }));
   let f = { provaId: qy.provaId || "", area: qy.area || "", subarea: qy.subarea || "", foco: qy.foco || "" }, ids = [], i = 0, q = null, ab = { area: "", sub: "" }, auto = !0, movendo = !1;
+  const lote = { etapa: 1, off: 0, subs: null, sub: "", resp: "", rel: "", total: null, tam: 25 };
+  async function loteBusca() {
+    const p = { etapa: lote.etapa, offset: lote.off, limite: lote.tam, provaId: f.provaId || undefined };
+    if (lote.etapa === 2) { const [a, s] = lote.sub.split(" > "); p.area = a; p.subarea = s; }
+    return ge("questoesParaClassificar", p);
+  }
+  function loteHtml() {
+    return O`<details class="card mt-4" id="rl-lote" ${lote.aberto ? ot("open") : ""}><summary class="cursor-pointer text-sm font-semibold">Reclassificar em lote com IA (pelo JSON)</summary>
+      <p class="muted mt-2 text-sm">Em duas etapas: 1) a IA coloca cada questão em Área › Subárea › Foco; 2) a IA aponta o subfoco, subárea por subárea. Respeita o filtro de prova acima. Nada é alterado até você aplicar.</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-3">
+        <div><label class="label" for="rl-etapa">Etapa</label><select id="rl-etapa" class="input"><option value="1" ${lote.etapa === 1 ? ot("selected") : ""}>1 · Área, subárea e foco</option><option value="2" ${lote.etapa === 2 ? ot("selected") : ""}>2 · Subfocos (por subárea)</option></select></div>
+        ${lote.etapa === 2 ? O`<div><label class="label" for="rl-sub">Subárea</label><select id="rl-sub" class="input"><option value="">Escolha…</option>${(lote.subs || []).map(x => O`<option value="${x.nome}" ${x.nome === lote.sub ? ot("selected") : ""}>${x.nome} (${x.n})</option>`)}</select></div>` : ""}
+        <div><label class="label" for="rl-tam">Questões por lote</label><input id="rl-tam" class="input" type="number" min="5" max="60" value="${lote.tam}"></div>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2"><button type="button" class="btn btn-outline btn-sm" id="rl-pr"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar só o pedido (prompt)</button><button type="button" class="btn btn-primary btn-sm" id="rl-cp" ${lote.etapa === 2 && !lote.sub ? ot("disabled") : ""}><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i>Copiar pedido + hierarquia + próximo lote</button><button type="button" class="btn btn-ghost btn-sm" id="rl-zero">Recomeçar do 1º lote</button><span class="muted text-xs" id="rl-info">${lote.total === null ? "" : `Restam ${lote.total} questões nesta etapa · lote começa na posição ${lote.off + 1}`}</span></div>
+      <label class="label mt-4" for="rl-resp">Resposta da IA (JSON)</label>
+      <textarea id="rl-resp" class="input min-h-[8rem] font-mono text-xs" spellcheck="false" placeholder='{"classificacoes":[{"id":"…","area":"…","subarea":"…","foco":"…","subtema":[],"confianca":"alta"}]}'>${lote.resp}</textarea>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-outline btn-sm" id="rl-ver">Verificar</button><button type="button" class="btn btn-primary btn-sm" id="rl-apl">Aplicar</button></div>
+      <div id="rl-rel" class="mt-3 text-sm" aria-live="polite">${lote.rel}</div></details>`;
+  }
+  const loteLer = () => { const x = r.querySelector("#rl-resp").value.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim(); if (!x) throw new Error("Cole a resposta da IA."); try { return JSON.parse(x); } catch (e) { throw new Error("O texto colado não é um JSON válido: " + e.message); } };
+  function loteRel(res, aplicou) {
+    const x = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const li = l => l.slice(0, 30).map(e => `<li>${x(e.id)}: ${x(e.erro || e.aviso)}</li>`).join("");
+    return `<p class="font-semibold">${aplicou ? "Aplicado" : "Verificado (nada foi alterado)"}: ${res.aplicadas} ${aplicou ? "reclassificadas" : "seriam reclassificadas"} · ${res.semMudanca} sem mudança${res.erros.length ? ` · ${res.erros.length} com erro` : ""}.</p>${res.erros.length ? `<ul class="mt-1 list-disc pl-5 text-red-700 dark:text-red-400">${li(res.erros)}</ul>` : ""}${res.avisos.length ? `<p class="mt-2 font-semibold">Avisos (${res.avisos.length})</p><ul class="list-disc pl-5">${li(res.avisos)}</ul>` : ""}`;
+  }
   const areasTax = () => (Ee.taxonomia || { areas: [] }).areas;
   async function fila() {
     const filtro = { incluirAnuladas: !0 }; f.provaId && (filtro.provaId = [f.provaId]); f.area && (filtro.area = [f.area]); f.subarea && (filtro.subarea = [f.subarea]); f.foco && (filtro.foco = [f.foco]);
@@ -7990,6 +8132,7 @@ var mfVReclass = { render: async function (r, { query: qy }) {
         <div><label class="label" for="rc-sub">Subárea atual</label><select id="rc-sub" class="input" ${aF ? "" : ot("disabled")}><option value="">Qualquer subárea</option>${opS}</select></div>
         <div><label class="label" for="rc-foco">Foco atual</label><select id="rc-foco" class="input" ${sF ? "" : ot("disabled")}><option value="">Qualquer foco</option>${opF}</select></div>
       </div>
+      ${loteHtml()}
       ${q ? O`<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
         <p class="muted text-sm">Questão ${i + 1} de ${ids.length}</p>
         <div class="flex items-center gap-3"><label class="flex items-center gap-2 text-sm"><input id="rc-auto" type="checkbox" class="h-4 w-4 accent-brand" ${auto ? ot("checked") : ""}>Avançar ao mover</label>
@@ -8014,8 +8157,12 @@ var mfVReclass = { render: async function (r, { query: qy }) {
     } catch (x) { be(x.message, "erro", 6000); }
     movendo = !1; desenhar();
   }
-  r.addEventListener("change", ev => {
-    if (ev.target.id === "rc-prova") { f.provaId = ev.target.value; fila(); }
+  r.addEventListener("toggle", ev => { if (ev.target.id === "rl-lote") lote.aberto = ev.target.open; }, true);
+  r.addEventListener("input", ev => { if (ev.target.id === "rl-resp") lote.resp = ev.target.value; if (ev.target.id === "rl-tam") lote.tam = Math.min(60, Math.max(5, Number(ev.target.value) || 25)); });
+  r.addEventListener("change", async ev => {
+    if (ev.target.id === "rl-etapa") { lote.etapa = Number(ev.target.value); lote.off = 0; lote.sub = ""; lote.total = null; if (lote.etapa === 2) { try { lote.subs = (await ge("questoesParaClassificar", { etapa: 2, provaId: f.provaId || undefined })).subareas; } catch (x) { be(x.message, "erro", 5000); } } return desenhar(); }
+    if (ev.target.id === "rl-sub") { lote.sub = ev.target.value; lote.off = 0; lote.total = null; return desenhar(); }
+    if (ev.target.id === "rc-prova") { f.provaId = ev.target.value; lote.off = 0; lote.subs = null; fila(); }
     else if (ev.target.id === "rc-area") { f.area = ev.target.value; f.subarea = ""; f.foco = ""; fila(); }
     else if (ev.target.id === "rc-sub") { f.subarea = ev.target.value; f.foco = ""; fila(); }
     else if (ev.target.id === "rc-foco") { f.foco = ev.target.value; fila(); }
@@ -8023,6 +8170,30 @@ var mfVReclass = { render: async function (r, { query: qy }) {
   });
   r.addEventListener("click", async ev => {
     const t = ev.target; let b;
+    if (t.closest("#rl-pr")) return mfCopiar(MF_PROMPT_CLASSIF, "Pedido para a IA");
+    if (t.closest("#rl-zero")) { lote.off = 0; lote.rel = ""; return desenhar(); }
+    if (t.closest("#rl-cp")) {
+      try {
+        const res = await loteBusca(); lote.total = res.total;
+        if (!res.itens.length) { be("Não há questões pendentes nesta etapa.", "ok", 4000); return desenhar(); }
+        let ctx;
+        if (lote.etapa === 1) ctx = "HIERARQUIA (ETAPA 1: até o foco; 1º nível = area, 2º = subarea, 3º = foco):\n" + (await ge("taxArvoreTexto", { ate: "foco" })).texto;
+        else ctx = `ÁRVORE DA SUBÁREA ${lote.sub} (ETAPA 2: o 1º recuo é o foco, abaixo estão os subfocos):\n` + res.arvore;
+        await mfCopiar(`${MF_PROMPT_CLASSIF}\n\n===== ${ctx.split("\n")[0]}\n${ctx.split("\n").slice(1).join("\n")}\n===== QUESTÕES (${res.itens.length} de ${res.total}; ETAPA ${lote.etapa}) =====\n${JSON.stringify({ questoes: res.itens })}\n===== FIM =====`, `Lote de ${res.itens.length} questões`);
+        desenhar();
+      } catch (x) { be(x.message, "erro", 6000); }
+      return;
+    }
+    if (t.closest("#rl-ver") || t.closest("#rl-apl")) {
+      const aplicar = !!t.closest("#rl-apl");
+      try {
+        const doc = loteLer(), res = await ge("reclassificarLote", { itens: doc, simular: !aplicar });
+        lote.rel = loteRel(res, aplicar);
+        if (aplicar) { lote.off += res.erros.length + res.semMudanca; lote.resp = ""; lote.total = null; await fila(); return; }
+        r.querySelector("#rl-rel").innerHTML = lote.rel;
+      } catch (x) { const p = document.createElement("p"); p.className = "text-red-700 dark:text-red-400"; p.textContent = x.message; r.querySelector("#rl-rel").replaceChildren(p); }
+      return;
+    }
     if (t.closest("#rc-ant") && i > 0) { i--; return mostrar(); }
     if (t.closest("#rc-prox") && i < ids.length - 1) { i++; return mostrar(); }
     if ((b = t.closest("[data-area]"))) { ab = ab.area === b.dataset.area ? { area: "", sub: "" } : { area: b.dataset.area, sub: "" }; return desenhar(); }
