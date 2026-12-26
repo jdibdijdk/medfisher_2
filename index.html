@@ -2366,14 +2366,14 @@ function editarQuestao_(u, p) {
 /** Banco inteiro no formato do importador, agrupado por prova. As imagens são baixadas pelo app. */
 function exportarBanco_(u, p) {
   exigirAdmin_(u);
-  var sel = selecaoDasProvas_(), porProva = {}, ordem = [];
+  var sel = selecaoDasProvas_(), tur = turmasSalvas_(), porProva = {}, ordem = [];
   var ids = indice_().map(function (q) { return q[I_ID]; });
   for (var i = 0; i < ids.length; i += 200) {
     questoes_(ids.slice(i, i + 200)).forEach(function (q) {
       if (!q) return;
       var pid = q.provaId;
       if (!porProva[pid]) {
-        porProva[pid] = { prova: { instituicao: q.instituicao, ano: q.ano, id: pid, nome: q.provaNome || (q.instituicao + ' ' + q.ano), selecao: (sel[pid] || {}).selecao || '' }, questoes: [] };
+        porProva[pid] = { prova: { instituicao: q.instituicao, ano: q.ano, id: pid, nome: q.provaNome || (q.instituicao + ' ' + q.ano), selecao: (sel[pid] || {}).selecao || '', turma: tur[pid] || undefined }, questoes: [] };
         ordem.push(pid);
       }
       porProva[pid].questoes.push({
@@ -9492,7 +9492,7 @@ function mfValidarCorpoJson(r,rotulo){
 function zA(r,e){
   if(!r||typeof r!="object"||Array.isArray(r))return"Questão inválida (não é um objeto).";
   let t=Number(r.numero);if(!Number.isInteger(t)||t<1)return'Campo "numero" deve ser um inteiro positivo.';
-  if(!$A.includes(Ft(r.area)))return`Área inválida: "${Ft(r.area)}"`;
+  if(!((Ee.taxonomia&&Ee.taxonomia.hierarquia)?Yr:$A).includes(Ft(r.area)))return`Área inválida: "${Ft(r.area)}"`;
   if(!Ft(r.subarea)||!Ft(r.foco))return'Informe "subarea" e "foco".';
   if(Ft(r.subarea).length>120||Ft(r.foco).length>120)return'"subarea" e "foco" aceitam no máximo 120 caracteres.';
   if(Ft(r.formato)==="sequencial"){
