@@ -390,6 +390,7 @@ var ACOES = {
   editarQuestao: editarQuestao_,
   criarQuestao: criarQuestao_,
   taxonomia: taxonomia_,
+  taxEsvaziar: taxEsvaziar_,
   taxonomiaUso: taxonomiaUso_,
   taxAdicionarFoco: taxAdicionarFoco_,
   taxSubAdicionar: taxSubAdicionar_,
@@ -1884,6 +1885,13 @@ function excluirTodasQuestoes_(u, p) {
     for (var k = 1; k <= MAX_USUARIOS; k++) invalidarEstado_((k < 10 ? '0' : '') + k);
   });
   return { questoes: n, provas: Object.keys(provas).length, focosRemovidos: focos };
+}
+/** Admin: esvazia a classificação (áreas, subáreas, focos e subfocos), sem mexer nas questões. */
+function taxEsvaziar_(u, p) {
+  exigirAdmin_(u);
+  if (str_(p.confirmacao) !== 'REMOVER FOCOS') throw erro_('Confirmação incorreta. Digite REMOVER FOCOS.');
+  comLock_(function () { salvarTax_({ versao: 'vazia', hierarquia: '', areas: [] }); invalidarCache_(); });
+  return { ok: true };
 }
 /** Apaga de uma aba as linhas que satisfazem o teste, reescrevendo o resto em bloco (muito mais rápido que linha a linha). */
 function limparAba_(nome, apagar) {
@@ -8127,12 +8135,24 @@ async function mfImagensTemasParaFirebase() {
     be(`${feitas.length} imagem(ns) agora estão no Firebase.${falhas.length ? " " + falhas.length + " não puderam ser lidas do Drive e continuam lá." : ""}`, falhas.length ? "erro" : "ok", 8000);
   } catch (x) { be(x.message, "erro"); }
 }
+function mfEsvaziarClassificacao() {
+  pn({ titulo: "Remover os focos atuais", confirmar: "Remover focos", corpo: O`<div class="space-y-3 text-sm">
+    <p class="font-semibold text-rose-700 dark:text-rose-400">Apaga a classificação atual inteira: áreas, subáreas, focos e subfocos. As questões não são apagadas e ficam sem foco válido até você carregar a hierarquia.</p>
+    <p class="muted">Depois, carregue o hierarquia-medos.json em Focos e classificação (modo Substituir).</p>
+    <div><label class="label" for="ef-conf">Para confirmar, digite REMOVER FOCOS</label><input id="ef-conf" name="conf" class="input" autocomplete="off" required></div></div>`,
+    onSubmit: async v => {
+      if (String(v.conf || "").trim() !== "REMOVER FOCOS") throw new Error("Digite exatamente REMOVER FOCOS para confirmar.");
+      await ge("taxEsvaziar", { confirmacao: "REMOVER FOCOS" });
+      be("Focos removidos. Carregue a hierarquia.", "ok", 5000);
+      setTimeout(() => location.reload(), 1200);
+    } });
+}
 function mfExcluirTudo() {
   pn({ titulo: "Excluir todas as questões", confirmar: "Excluir tudo", corpo: O`<div class="space-y-3 text-sm">
     <p class="font-semibold text-rose-700 dark:text-rose-400">Isso apaga TODAS as questões do banco, com as respostas, favoritas, anotações, reportes e itens do caderno ligados a elas. Não dá para desfazer.</p>
     <p class="muted">Faça antes o backup do banco (Ajustes › Exportar). Aulas, temas e disciplinas não são apagados; a classificação (focos) só é apagada se você marcar a opção abaixo.</p>
     <label class="flex items-center gap-2"><input type="checkbox" name="manter" class="h-4 w-4 accent-brand"> Manter as provas Autorais (criadas por você)</label>
-    <label class="flex items-start gap-2"><input type="checkbox" name="focos" class="mt-0.5 h-4 w-4 accent-brand"> <span>Remover também os focos atuais (apaga áreas, subáreas, focos e subfocos; depois carregue a hierarquia MedOS e importe)</span></label>
+    <label class="flex items-start gap-2"><input type="checkbox" name="focos" class="mt-0.5 h-4 w-4 accent-brand" checked> <span>Remover também os focos atuais (apaga áreas, subáreas, focos e subfocos; depois carregue a hierarquia MedOS e importe)</span></label>
     <div><label class="label" for="ex-conf">Para confirmar, digite EXCLUIR TUDO</label><input id="ex-conf" name="conf" class="input" autocomplete="off" required></div></div>`,
     onSubmit: async v => {
       if (String(v.conf || "").trim() !== "EXCLUIR TUDO") throw new Error("Digite exatamente EXCLUIR TUDO para confirmar.");
@@ -9680,13 +9700,14 @@ async function WA(r){await mfAtualizarTax();let e=Zv(Ee.taxonomia),t=null,n=!1;r
   ${mfAdmin()||mfPode("classificacao")?mfSecAj("aj|gestao","wrench","Administração",!1,O`<div class="divide-y divide-slate-100 dark:divide-slate-800">
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0"><div><p class="text-sm font-semibold">Usuários</p><p class="muted text-xs">Cadastrar, dar poderes de Editor e ver o estudo de cada pessoa.</p></div><a href="#/usuarios" class="btn btn-outline btn-sm"><i data-lucide="users" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div>`:""}
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Imagens dos temas no Firebase</p><p class="muted text-xs">Copia para o Firebase as imagens de Disciplinas e Temas que ainda estão no Google Drive. Os vídeos continuam como links do YouTube.</p></div><button type="button" class="btn btn-outline btn-sm" id="aj-imgs-fb">Mover imagens</button></div>`:""}
+    ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Remover os focos atuais</p><p class="muted text-xs">Apaga a classificação inteira (áreas, subáreas, focos e subfocos), sem mexer nas questões. Depois carregue a hierarquia MedOS.</p></div><button type="button" class="btn btn-outline btn-sm text-rose-700 dark:text-rose-400" id="aj-esvaziar-tax">Remover focos</button></div>`:""}
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Excluir todas as questões</p><p class="muted text-xs">Apaga o banco de questões inteiro, com respostas, favoritas e anotações delas. Não dá para desfazer (faça o backup antes).</p></div><button type="button" class="btn btn-outline btn-sm text-rose-700 dark:text-rose-400" id="aj-excluir-tudo"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir todas</button></div>`:""}
     ${mfPode("classificacao")?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0"><div><p class="text-sm font-semibold">Classificação</p><p class="muted text-xs">Áreas, subáreas, focos e subfocos.</p></div><div class="flex flex-wrap gap-2"><a href="#/reclassificar" class="btn btn-outline btn-sm"><i data-lucide="list-checks" class="h-4 w-4" aria-hidden="true"></i>Reclassificar</a><a href="#/taxonomia" class="btn btn-outline btn-sm"><i data-lucide="tag" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div>`:""}
   </div>`):""}
 
   ${mfSecAj("aj|provas","file-text","Nomes das provas",!1,O`<div id="provas" class="space-y-4"><p class="muted text-sm">Carregando…</p></div>`)}
 
-  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);r.addEventListener("click",ev=>{ev.target.closest("#aj-excluir-tudo")&&mfExcluirTudo();ev.target.closest("#aj-imgs-fb")&&mfImagensTemasParaFirebase()});function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
+  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);r.addEventListener("click",ev=>{ev.target.closest("#aj-excluir-tudo")&&mfExcluirTudo();ev.target.closest("#aj-imgs-fb")&&mfImagensTemasParaFirebase();ev.target.closest("#aj-esvaziar-tax")&&mfEsvaziarClassificacao()});function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
         <form data-prova="${B.id}" class="flex flex-wrap items-end gap-2">
           <div class="min-w-[12rem] flex-1"><label class="label">Nome da prova <span class="muted font-normal">(${B.total} ${B.total===1?"quest\xE3o":"quest\xF5es"})</span></label><input name="inst" class="input" maxlength="120" value="${B.instituicao}" required ${mfPode("provas")?"":ot("readonly")}></div>
           <div class="w-24"><label class="label">${B.turma?"Turma":"Ano"}</label><input name="ano" class="input" inputmode="numeric" maxlength="6" value="${mfAno(B)}" required ${mfPode("provas")&&!B.turma?"":ot("readonly")}></div>
