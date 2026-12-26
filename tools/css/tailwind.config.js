@@ -4,8 +4,8 @@ module.exports = {
   darkMode: 'class',
   theme: {
     extend: {
-      fontFamily: { sans: ['Montserrat', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
-      colors: { brand: { DEFAULT: '#1E3A6B', 700: '#16294D', 50: '#EAF0FA' } }
+      fontFamily: { sans: ['"Averia Libre"', 'ui-sans-serif', 'system-ui', 'sans-serif'], titulo: ['"Sofia Sans Condensed"', '"Averia Libre"', 'sans-serif'] },
+      colors: { brand: { DEFAULT: '#FC4F00', 700: '#C23B00', 100: '#FFD3BF', 50: '#FFF1EA' } }
     }
   }
 };
