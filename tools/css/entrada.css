@@ -421,3 +421,7 @@ mark.tm-g-nota { text-decoration: underline dotted #475569; text-underline-offse
 .cur-faixa-t { font-family: "Sofia Sans Condensed", sans-serif; font-weight: 700; font-size: 1rem; } .cur-faixa-c { display: flex; flex-wrap: wrap; gap: .3rem; flex: 1; }
 .cur-faixa-c a { padding: .08rem .6rem; border-radius: 9999px; background: #fff; border: 1px solid var(--mf-brand-100, #FFD3BF); font-weight: 600; color: var(--mf-brand-700, #C23B00); } .dark .cur-faixa-c a { background: #0f172a; color: var(--mf-brand-claro, #FFB08A); }
 .cur-faixa-h a { text-decoration: underline; }
+.cur-status { padding: .55rem .85rem; border-radius: .75rem; background: var(--mf-brand-50, #FFF1EA); border: 1px solid var(--mf-brand-100, #FFD3BF); font-weight: 600; font-size: .875rem; } .dark .cur-status { background: color-mix(in srgb, var(--mf-brand, #FC4F00) 14%, #0f172a); border-color: color-mix(in srgb, var(--mf-brand, #FC4F00) 40%, #0f172a); }
+.cur-sit { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; margin-top: .15rem; }
+.imp-passo { display: flex; align-items: center; gap: .6rem; font-family: "Sofia Sans Condensed", sans-serif; font-size: 1.2rem; font-weight: 700; line-height: 1.1; }
+.imp-passo > span:first-child:not([id]) { flex: none; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 9999px; background: var(--mf-brand, #FC4F00); color: #fff; font-size: .9rem; }
