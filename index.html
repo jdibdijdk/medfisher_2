@@ -409,6 +409,8 @@ var ACOES = {
   importarLote: importarLote_,
   uploadImagem: uploadImagem_,
   temaListar: temaListar_,
+  temaImagensDrive: temaImagensDrive_,
+  temaVincularImagens: temaVincularImagens_,
   temaObter: temaObter_,
   temaLer: temaLer_,
   temaHoje: temaHoje_,
@@ -3341,6 +3343,41 @@ function temaSecoesConteudo_(id) {
   var out = {};
   Object.keys(partes).forEach(function (s) { out[s] = jsonOr_(partes[s].sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }).join(''), []); });
   return out;
+}
+/** Percorre os blocos (inclusive dentro de boxes expansíveis) chamando fn(bloco). */
+function temaPercorrer_(blocos, fn) { (blocos || []).forEach(function (b) { if (!b) return; fn(b); if (b.blocos) temaPercorrer_(b.blocos, fn); }); }
+/** Admin: códigos de arquivo do Drive ainda usados pelas imagens dos temas (sem cópia no banco). */
+function temaImagensDrive_(u, p) {
+  exigirPoder_(u, 'temas');
+  var vistos = {}, lista = [];
+  lerTudo_('Temas').forEach(function (t) {
+    var cont = temaSecoesConteudo_(String(t[0]));
+    Object.keys(cont).forEach(function (sid) { temaPercorrer_(cont[sid], function (b) { if (b.tipo === 'imagem' && b.driveId && !b.imgId && !vistos[b.driveId]) { vistos[b.driveId] = 1; lista.push(b.driveId); } }); });
+  });
+  return { ids: lista };
+}
+/** Admin: troca driveId por imgId (cópia já gravada no banco) nas imagens dos temas. p.mapa = { driveId: imgId }. */
+function temaVincularImagens_(u, p) {
+  exigirPoder_(u, 'temas');
+  var mapa = p.mapa && typeof p.mapa === 'object' ? p.mapa : {};
+  return comLock_(function () {
+    var trocadas = 0;
+    lerTudo_('Temas').forEach(function (t) {
+      var tid = String(t[0]), cont = temaSecoesConteudo_(tid);
+      Object.keys(cont).forEach(function (sid) {
+        var mudou = false;
+        temaPercorrer_(cont[sid], function (b) {
+          var novo = b.tipo === 'imagem' && b.driveId && !b.imgId ? str_(mapa[b.driveId]) : '';
+          if (/^ti[\\w]{10,60}$/.test(novo)) { b.imgId = novo; delete b.driveId; mudou = true; trocadas++; }
+        });
+        if (mudou) {
+          apagarLinhas_('TemaPartes', function (r) { return String(r[0]) === tid && String(r[1]) === sid; });
+          temaGravarPartes_(tid, [{ id: sid, blocos: cont[sid] }]);
+        }
+      });
+    });
+    return { ok: true, trocadas: trocadas };
+  });
 }
 function temaGravarPartes_(id, secoes) {
   var linhas = [];
@@ -6576,7 +6613,7 @@ function mfTPar(t) { return String(t || "").split(/\n{2,}/).map(x => mfTI(x.trim
 function mfTSeg(s) { s = Math.max(0, Number(s) || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 function mfTData(ms) { const d = new Date(ms); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
 function mfTFoco(f) { return [f.area, f.subarea, f.foco].filter(Boolean).join(" › "); }
-// Imagens dos temas ficam no Drive (pasta do Apps Script de fotos) e são lidas direto de lá; não passam pelo banco (Firestore).
+// Imagens dos temas ficam no Firebase (img_id); só temas antigos ainda apontam para o Drive (drive_id), até serem movidos em Ajustes › Administração.
 // 1) miniatura pública do Drive; 2) se falhar (pasta não pública etc.), o Apps Script lê o arquivo como dono e devolve os bytes.
 function mfTImgSrc(id, tam = 1600) { return mfFotoUrl(id, tam); }
 const mfDriveBlobs = new Map(); let mfDriveFila = 0; const mfDriveEspera = [];
@@ -7252,9 +7289,9 @@ Para cada caso, dois blocos seguidos:
 
 Casos pequenos (poucas linhas) podem ir num só \`box_clinico\`, com as respostas em \`box_expansivel\` logo abaixo. Não crie caso clínico do zero: só use casos que existam nos arquivos.
 
-## ETAPA 5 — Figuras e envio ao Google Drive
+## ETAPA 5 — Figuras (enviadas direto ao Firebase)
 
-**Como as imagens chegam ao Drive:** você **não** faz upload. O ZIP leva as figuras na pasta \`imagens/\`; quando a pessoa importa o ZIP em "Adicionar tema", o MedOS envia cada imagem ao Google Drive (pasta do Apps Script de fotos) e grava uma cópia no banco do app, e o tema passa a exibi-las. Para isso funcionar:
+**Como as imagens chegam ao app:** você **não** faz upload. O ZIP leva as figuras na pasta \`imagens/\`; quando a pessoa importa o ZIP em "Adicionar tema", o MedOS grava cada imagem direto no banco (Firebase) e o tema passa a exibi-las. O Google Drive não é usado para as imagens; só os vídeos ficam fora, como links do YouTube. Para isso funcionar:
 
 - Salve cada figura como arquivo **JPEG (preferido), PNG ou WebP**, **até ~1600 px** no maior lado e **menos de 4 MB** (JPEG qualidade ~85). Nomes simples, sem espaço nem acento: \`fig-2-1.jpg\`, \`h430-fig-430-3.jpg\`, \`quadro-1.jpg\`.
 - No JSON: \`"tipo": "imagem", "arquivo": "imagens/fig-2-1.jpg"\` (caminho **igual** ao do ZIP, com \`imagens/\`). Não use \`drive_id\` nem \`url\` para figuras novas. Use \`drive_id\` só se a figura **já está** no Drive do MedOS e você tem o código do arquivo.
@@ -7416,17 +7453,16 @@ var mfVTemaImportar = { render: async function (r, { query: qy }) {
     if (!doc || !verificado) return; bImp.disabled = true; bVer.disabled = true;
     try {
       const pend = []; mfTemaBlocos(doc, b => { if (b.tipo === "imagem" && b.arquivo && !b.drive_id && !b.url) pend.push(b); });
-      const unicos = [...new Set(pend.map(b => b.arquivo))], ids = {}, cop = {}, falhas = [];
+      const unicos = [...new Set(pend.map(b => b.arquivo))], cop = {}, falhas = [];
       for (let i = 0; i < unicos.length; i++) {
         rel.innerHTML = String(O`<p class="muted text-sm">Enviando imagens ${i + 1} de ${unicos.length}…</p>`);
         const ent = zipAchar(unicos[i]); if (!ent) { falhas.push(unicos[i]); continue; }
-        const blob = await ent.async("blob"), ext = (ent.name.split(".").pop() || "png").toLowerCase(), tipo = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext] || "image/png";
-        // cópia no banco (é ela que o tema lê primeiro: não depende de permissão do Drive) e cópia no Drive (reserva)
-        let okBanco = false, erroDrive = "";
-        if (window.__gravarBlob) { try { const idb = "ti" + crypto.randomUUID().replace(/-/g, "").slice(0, 16); await window.__gravarBlob(idb, await mfImagemParaBanco(blob)); cop[unicos[i]] = idb; okBanco = true; } catch (x) { falhas.push(unicos[i] + " (banco: " + x.message + ")"); } }
-        try { ids[unicos[i]] = await mfEnviarFoto(new File([blob], ent.name.split("/").pop(), { type: tipo })); } catch (x) { erroDrive = x.message; if (!okBanco) falhas.push(unicos[i] + " (" + x.message + ")"); }
+        const blob = await ent.async("blob");
+        // a imagem vai direto para o banco (Firebase); o Google Drive não é mais usado para as imagens dos temas
+        if (!window.__gravarBlob) { falhas.push(unicos[i] + " (envio de imagens só funciona com o banco no Firebase)"); continue; }
+        try { const idb = "ti" + crypto.randomUUID().replace(/-/g, "").slice(0, 16); await window.__gravarBlob(idb, await mfImagemParaBanco(blob)); cop[unicos[i]] = idb; } catch (x) { falhas.push(unicos[i] + " (banco: " + x.message + ")"); }
       }
-      pend.forEach(b => { if (ids[b.arquivo]) b.drive_id = ids[b.arquivo]; if (cop[b.arquivo]) b.img_id = cop[b.arquivo]; if (ids[b.arquivo] || cop[b.arquivo]) delete b.arquivo; });
+      pend.forEach(b => { if (cop[b.arquivo]) { b.img_id = cop[b.arquivo]; delete b.arquivo; } });
       const res = await ge("temaImportar", Object.assign(params(), { doc }));
       be(res.substituido ? "Tema atualizado." : "Tema importado.", "ok");
       if (falhas.length) be(`${falhas.length} imagem(ns) não foram enviadas: ${falhas.slice(0, 3).join(", ")}`, "erro", 9000);
@@ -8069,6 +8105,25 @@ async function mfUploadImgQuestao(qid, nome, file) {
 // ── Modo Reclassificação (só usuário 02) ──
 
 /** Apaga o banco de questões inteiro (só o administrador), com confirmação escrita. */
+async function mfImagensTemasParaFirebase() {
+  if (!window.__gravarBlob) return be("Só funciona com o banco no Firebase.", "erro");
+  try {
+    const { ids } = await ge("temaImagensDrive");
+    if (!ids.length) return be("Todas as imagens dos temas já estão no Firebase.", "ok");
+    const mapa = {}, falhas = [];
+    for (let i = 0; i < ids.length; i++) {
+      be(`Copiando imagens para o Firebase… ${i + 1} de ${ids.length}`, "info", 3000);
+      try {
+        const u = await mfDriveBlob(ids[i]), blob = await (await fetch(u)).blob();
+        const idb = "ti" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+        await window.__gravarBlob(idb, await mfImagemParaBanco(blob)); mapa[ids[i]] = idb;
+      } catch (x) { falhas.push(ids[i]); }
+    }
+    const feitas = Object.keys(mapa);
+    if (feitas.length) await ge("temaVincularImagens", { mapa });
+    be(`${feitas.length} imagem(ns) agora estão no Firebase.${falhas.length ? " " + falhas.length + " não puderam ser lidas do Drive e continuam lá." : ""}`, falhas.length ? "erro" : "ok", 8000);
+  } catch (x) { be(x.message, "erro"); }
+}
 function mfExcluirTudo() {
   pn({ titulo: "Excluir todas as questões", confirmar: "Excluir tudo", corpo: O`<div class="space-y-3 text-sm">
     <p class="font-semibold text-rose-700 dark:text-rose-400">Isso apaga TODAS as questões do banco, com as respostas, favoritas, anotações, reportes e itens do caderno ligados a elas. Não dá para desfazer.</p>
@@ -9595,13 +9650,14 @@ function ew(r,e){let t={erroGeral:null,prova:null,total:0,validas:0,erros:[],ima
 
   ${mfAdmin()||mfPode("classificacao")?mfSecAj("aj|gestao","wrench","Administração",!1,O`<div class="divide-y divide-slate-100 dark:divide-slate-800">
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0"><div><p class="text-sm font-semibold">Usuários</p><p class="muted text-xs">Cadastrar, dar poderes de Editor e ver o estudo de cada pessoa.</p></div><a href="#/usuarios" class="btn btn-outline btn-sm"><i data-lucide="users" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div>`:""}
+    ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Imagens dos temas no Firebase</p><p class="muted text-xs">Copia para o Firebase as imagens de Disciplinas e Temas que ainda estão no Google Drive. Os vídeos continuam como links do YouTube.</p></div><button type="button" class="btn btn-outline btn-sm" id="aj-imgs-fb">Mover imagens</button></div>`:""}
     ${mfAdmin()?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="text-sm font-semibold">Excluir todas as questões</p><p class="muted text-xs">Apaga o banco de questões inteiro, com respostas, favoritas e anotações delas. Não dá para desfazer (faça o backup antes).</p></div><button type="button" class="btn btn-outline btn-sm text-rose-700 dark:text-rose-400" id="aj-excluir-tudo"><i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>Excluir todas</button></div>`:""}
     ${mfPode("classificacao")?O`<div class="flex flex-wrap items-center justify-between gap-3 py-3 last:pb-0"><div><p class="text-sm font-semibold">Classificação</p><p class="muted text-xs">Áreas, subáreas, focos e subfocos.</p></div><div class="flex flex-wrap gap-2"><a href="#/reclassificar" class="btn btn-outline btn-sm"><i data-lucide="list-checks" class="h-4 w-4" aria-hidden="true"></i>Reclassificar</a><a href="#/taxonomia" class="btn btn-outline btn-sm"><i data-lucide="tag" class="h-4 w-4" aria-hidden="true"></i>Abrir</a></div></div>`:""}
   </div>`):""}
 
   ${mfSecAj("aj|provas","file-text","Nomes das provas",!1,O`<div id="provas" class="space-y-4"><p class="muted text-sm">Carregando…</p></div>`)}
 
-  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);r.addEventListener("click",ev=>{ev.target.closest("#aj-excluir-tudo")&&mfExcluirTudo()});function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
+  <p class="muted mt-6 text-center text-xs">Vers\xE3o 2026.11.14</p>`);let n=r.querySelector("#app-corpo");mfLigarExportacao(r);mfLigarSecoes(r);r.addEventListener("click",ev=>{ev.target.closest("#aj-excluir-tudo")&&mfExcluirTudo();ev.target.closest("#aj-imgs-fb")&&mfImagensTemasParaFirebase()});function s(){let u=matchMedia("(display-mode: standalone)").matches||navigator.standalone,l=/iphone|ipad|ipod/i.test(navigator.userAgent);u?n.innerHTML=String(O`<p class="muted text-sm">Você já está usando o aplicativo instalado. ✓</p>`):window.__instalar?n.innerHTML=String(O`<button type="button" class="btn btn-primary mt-3" id="b-instalar">Instalar aplicativo</button>`):l?n.innerHTML=String(O`<p class="muted text-sm">No iPhone/iPad, abra no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>`):n.innerHTML=String(O`<p class="muted text-sm">Pelo menu do navegador (⋮), escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>`);let B=n.querySelector("#b-instalar");B&&B.addEventListener("click",async()=>{let d=window.__instalar;d&&(d.prompt(),await d.userChoice.catch(()=>{}),window.__instalar=null,s())})}s(),document.addEventListener("bq:pode-instalar",s);let i=r.querySelector("#provas");async function a(){try{let u=await ge("listarQuestoes",{facetas:!0,tamanho:1}),l=u.facetas&&u.facetas.provas||[];i.innerHTML=String(l.length?O`${l.map(B=>O`
         <form data-prova="${B.id}" class="flex flex-wrap items-end gap-2">
           <div class="min-w-[12rem] flex-1"><label class="label">Nome da prova <span class="muted font-normal">(${B.total} ${B.total===1?"quest\xE3o":"quest\xF5es"})</span></label><input name="inst" class="input" maxlength="120" value="${B.instituicao}" required ${mfPode("provas")?"":ot("readonly")}></div>
           <div class="w-24"><label class="label">${B.turma?"Turma":"Ano"}</label><input name="ano" class="input" inputmode="numeric" maxlength="6" value="${mfAno(B)}" required ${mfPode("provas")&&!B.turma?"":ot("readonly")}></div>
